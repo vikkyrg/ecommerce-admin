@@ -29,6 +29,7 @@ const STATUS_OPTIONS = [
   'Order Placed',
   'Confirmed',
   'Processing',
+  'Packed',
   'Shipped',
   'Out for Delivery',
   'Delivered',
@@ -38,7 +39,8 @@ const STATUS_OPTIONS = [
 const STATUS_TRANSITIONS = {
   'Order Placed': ['Confirmed', 'Cancelled'],
   'Confirmed': ['Processing', 'Cancelled'],
-  'Processing': ['Shipped', 'Cancelled'],
+  'Processing': ['Packed', 'Cancelled'],
+  'Packed': ['Shipped', 'Cancelled'],
   'Shipped': ['Out for Delivery'],
   'Out for Delivery': ['Delivered'],
   'Delivered': [],
@@ -150,39 +152,42 @@ export default function OrderManagement() {
 
   const getStatusBadge = status => {
     switch (status) {
-      case 'Delivered':
-        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-      case 'Out for Delivery':
+      case 'Order Placed':
+        return 'bg-slate-100 text-slate-700 border-slate-200';
+      case 'Confirmed':
         return 'bg-blue-50 text-blue-700 border-blue-200';
+      case 'Processing':
+        return 'bg-amber-50 text-amber-800 border-amber-200';
+      case 'Packed':
+        return 'bg-violet-50 text-violet-700 border-violet-200';
       case 'Shipped':
         return 'bg-indigo-50 text-indigo-700 border-indigo-200';
-      case 'Processing':
-        return 'bg-amber-50 text-amber-700 border-amber-200';
-      case 'Confirmed':
-        return 'bg-cyan-50 text-cyan-700 border-cyan-200';
+      case 'Out for Delivery':
+        return 'bg-purple-50 text-purple-700 border-purple-200';
+      case 'Delivered':
+        return 'bg-emerald-50 text-emerald-800 border-emerald-200';
       case 'Cancelled':
         return 'bg-rose-50 text-rose-700 border-rose-200';
-      case 'Order Placed':
       default:
-        return 'bg-slate-100 text-slate-700 border-slate-300';
+        return 'bg-slate-100 text-slate-700 border-slate-200';
     }
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 font-['Plus_Jakarta_Sans',sans-serif] text-[#1e293b]">
       
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-800 tracking-tight font-['Manrope']">
+          <div className="flex items-center gap-3">
+            <h1 className="text-[26px] sm:text-[28px] font-bold text-[#1e293b] tracking-[-0.6px] leading-tight">
               Order Management
             </h1>
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+            <span className="text-[12px] font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200/80">
               {filteredOrders.length} {filteredOrders.length === 1 ? 'Order' : 'Orders'}
             </span>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-[13px] sm:text-[14px] font-normal text-slate-500 mt-1 leading-normal">
             Track customer orders, update delivery status, and review payment verifications.
           </p>
         </div>
@@ -190,7 +195,7 @@ export default function OrderManagement() {
         <button
           onClick={loadOrders}
           disabled={loading}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors shadow-2xs self-start sm:self-auto cursor-pointer"
+          className="inline-flex items-center gap-2 px-3.5 py-2 text-[12px] sm:text-[13px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors shadow-2xs self-start sm:self-auto cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           <span>Refresh</span>
@@ -198,7 +203,7 @@ export default function OrderManagement() {
       </div>
 
       {/* Filters Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3">
+      <div className="bg-white p-4 rounded-xl border border-slate-200/90 shadow-2xs space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
           
           {/* Search Box */}
@@ -209,7 +214,7 @@ export default function OrderManagement() {
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
               placeholder="Search by Order ID, Customer, Phone..."
-              className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-slate-800 focus:bg-white transition-colors"
+              className="w-full pl-9 pr-3 py-2 text-[13px] font-normal bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-slate-800 focus:bg-white placeholder:text-slate-400 transition-colors"
             />
           </div>
 
@@ -218,7 +223,7 @@ export default function OrderManagement() {
             <select
               value={paymentFilter}
               onChange={e => setPaymentFilter(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-slate-800 focus:bg-white transition-colors cursor-pointer"
+              className="w-full px-3 py-2 text-[13px] font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-slate-800 focus:bg-white transition-colors cursor-pointer"
             >
               <option value="All">All Payment Methods</option>
               <option value="COD">Cash on Delivery (COD)</option>
@@ -236,10 +241,10 @@ export default function OrderManagement() {
             <button
               key={status}
               onClick={() => setStatusFilter(status)}
-              className={`text-xs px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer whitespace-nowrap ${
+              className={`text-[13px] px-3 py-1.5 rounded-lg font-medium transition-all cursor-pointer whitespace-nowrap ${
                 statusFilter === status
-                  ? 'bg-slate-900 text-[#ffdf9c] shadow-xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                  ? 'bg-slate-900 text-[#ffdf9c] font-semibold shadow-xs'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
               }`}
             >
               {status}
@@ -256,7 +261,7 @@ export default function OrderManagement() {
           ))}
         </div>
       ) : error ? (
-        <div className="p-6 bg-rose-50 border border-rose-200 rounded-xl text-center text-rose-700 text-xs">
+        <div className="p-6 bg-rose-50 border border-rose-200 rounded-xl text-center text-rose-700 text-[13px]">
           <AlertCircle className="w-6 h-6 mx-auto mb-2 text-rose-500" />
           <p className="font-semibold">{error}</p>
           <button
@@ -277,9 +282,9 @@ export default function OrderManagement() {
       ) : (
         <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[11px]">
+                <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[12px]">
                   <th className="py-3 px-4">Order ID &amp; Date</th>
                   <th className="py-3 px-4">Customer</th>
                   <th className="py-3 px-4">Products</th>
@@ -295,10 +300,10 @@ export default function OrderManagement() {
                     
                     {/* Order ID & Date */}
                     <td className="py-3.5 px-4 align-top">
-                      <span className="font-mono font-bold text-slate-900 block text-xs">
+                      <span className="font-mono font-semibold text-[#1e293b] block text-[13px]">
                         {order.orderNumber}
                       </span>
-                      <span className="text-[11px] text-slate-400 block mt-0.5">
+                      <span className="text-[12px] font-normal text-slate-500 block mt-0.5">
                         {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-IN', {
                           day: '2-digit',
                           month: 'short',
@@ -309,39 +314,39 @@ export default function OrderManagement() {
 
                     {/* Customer */}
                     <td className="py-3.5 px-4 align-top">
-                      <span className="font-semibold text-slate-800 block">
+                      <span className="font-medium text-[#1e293b] block text-[14px] leading-snug">
                         {order.customerName || order.shippingAddress?.fullName || 'Customer'}
                       </span>
-                      <span className="text-[11px] text-slate-500 block mt-0.5 font-mono">
+                      <span className="text-[12px] font-normal text-slate-500 block mt-0.5 font-mono">
                         {order.phone || order.shippingAddress?.phone || 'No phone'}
                       </span>
                     </td>
 
                     {/* Products */}
                     <td className="py-3.5 px-4 align-top">
-                      <span className="text-slate-700 line-clamp-1 max-w-[200px]">
+                      <span className="font-normal text-[#1e293b] text-[13px] line-clamp-1 max-w-[200px] leading-snug">
                         {order.orderItems?.[0]?.name || 'Product'}
                       </span>
-                      <span className="text-[10px] text-slate-400 block mt-0.5">
+                      <span className="text-[12px] font-normal text-slate-500 block mt-0.5">
                         {order.orderItems?.length || 1} line {(order.orderItems?.length || 1) === 1 ? 'item' : 'items'}
                       </span>
                     </td>
 
                     {/* Total Amount */}
-                    <td className="py-3.5 px-4 align-top font-bold text-slate-900 font-['Manrope']">
+                    <td className="py-3.5 px-4 align-top font-semibold text-[#1e293b] text-[14px]">
                       ₹{(order.totalPrice || 0).toLocaleString('en-IN')}
                     </td>
 
                     {/* Payment */}
                     <td className="py-3.5 px-4 align-top">
                       <div className="flex flex-col gap-0.5">
-                        <span className="font-semibold text-slate-700">
+                        <span className="font-medium text-slate-700 text-[13px]">
                           {order.paymentMethod || 'COD'}
                         </span>
-                        <span className={`inline-block text-[10px] font-bold px-1.5 py-0.2 rounded w-max ${
+                        <span className={`inline-block text-[11px] font-medium px-2 py-0.5 rounded w-max border ${
                           order.paymentStatus === 'Paid' || order.paymentStatus === 'Completed'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-amber-50 text-amber-700 border border-amber-200'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
                         }`}>
                           {order.paymentStatus || 'Pending'}
                         </span>
@@ -350,7 +355,7 @@ export default function OrderManagement() {
 
                     {/* Order Status */}
                     <td className="py-3.5 px-4 align-top">
-                      <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border ${getStatusBadge(order.orderStatus)}`}>
+                      <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-semibold border ${getStatusBadge(order.orderStatus)}`}>
                         {order.orderStatus}
                       </span>
                     </td>
@@ -359,20 +364,22 @@ export default function OrderManagement() {
                     <td className="py-3.5 px-4 align-top text-right space-x-1.5 whitespace-nowrap">
                       <button
                         onClick={() => setSelectedOrder(order)}
-                        className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1"
+                        className="px-3 py-1.5 text-[12px] sm:text-[13px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5"
                         title="View Full Details"
                       >
-                        <Eye className="w-3.5 h-3.5" />
+                        <Eye className="w-3.5 h-3.5 text-slate-600" />
                         <span>View</span>
                       </button>
 
-                      <button
-                        onClick={() => handleOpenStatusModal(order)}
-                        className="px-2.5 py-1.5 text-xs font-semibold text-[#ffdf9c] bg-slate-900 hover:bg-black rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 shadow-2xs"
-                        title="Update Status"
-                      >
-                        <span>Update Status</span>
-                      </button>
+                      {order.orderStatus !== 'Delivered' && order.orderStatus !== 'Cancelled' && (
+                        <button
+                          onClick={() => handleOpenStatusModal(order)}
+                          className="px-3 py-1.5 text-[12px] sm:text-[13px] font-semibold text-[#ffdf9c] bg-slate-900 hover:bg-black rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 shadow-2xs"
+                          title="Update Status"
+                        >
+                          <span>Update Status</span>
+                        </button>
+                      )}
                     </td>
 
                   </tr>
@@ -587,12 +594,14 @@ export default function OrderManagement() {
                 Close
               </button>
 
-              <button
-                onClick={() => handleOpenStatusModal(selectedOrder)}
-                className="px-4 py-2 text-xs font-bold text-[#ffdf9c] bg-slate-900 hover:bg-black rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5 shadow-sm"
-              >
-                <span>Update Order Status</span>
-              </button>
+              {selectedOrder.orderStatus !== 'Delivered' && selectedOrder.orderStatus !== 'Cancelled' && (
+                <button
+                  onClick={() => handleOpenStatusModal(selectedOrder)}
+                  className="px-4 py-2 text-xs font-bold text-[#ffdf9c] bg-slate-900 hover:bg-black rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5 shadow-sm"
+                >
+                  <span>Update Order Status</span>
+                </button>
+              )}
             </div>
 
           </div>

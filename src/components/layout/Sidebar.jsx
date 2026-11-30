@@ -147,23 +147,6 @@ export default function Sidebar({ mobileOpen = false, onClose }) {
 
         {/* Footer Area */}
         <div className="border-t border-[#E2E8F0] p-3.5 space-y-2.5 bg-[#FFFFFF]">
-          {/* Customer Store */}
-          <a
-            href="/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="min-h-[44px] flex items-center justify-between px-3 rounded-md border border-[#E2E8F0] text-[#64748B] hover:text-[#1E293B] hover:bg-[#F8FAFC] transition-colors"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <ExternalLink className="w-[17px] h-[17px] text-[#64748B] flex-shrink-0" />
-              <span className="text-[13.5px] font-medium truncate">Customer Store</span>
-            </div>
-            <div className="flex items-center gap-1.5 flex-shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              <span className="text-[12px] font-semibold text-emerald-700">Live</span>
-            </div>
-          </a>
-
           {/* Admin Profile */}
           <div className="relative">
             <button

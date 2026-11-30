@@ -74,6 +74,20 @@ export default function ProductManagement() {
     description: '',
     applications: '',
     features: '',
+    productOverview: '',
+    keyFeatures: '',
+    applicationsInfo: {
+      description: '',
+      uses: '',
+      instructions: ''
+    },
+    technicalSpecifications: [],
+    shippingReturns: {
+      shipping: '',
+      delivery: '',
+      returns: '',
+      warranty: ''
+    },
     price: '',
     discountPrice: '',
     discountPercentage: '',
@@ -83,6 +97,8 @@ export default function ProductManagement() {
     weight: '',
     unit: '',
     image: '',
+    primaryImage: '',
+    additionalImages: [],
     variants: [],
     isFeatured: false,
     isBestSeller: false,
@@ -91,6 +107,7 @@ export default function ProductManagement() {
 
   const [formData, setFormData] = useState(initialFormState);
   const [imagePreview, setImagePreview] = useState('');
+  const [additionalPreviews, setAdditionalPreviews] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [deleteId, setDeleteId] = useState(null);
   const [editingStockId, setEditingStockId] = useState('');
@@ -141,6 +158,7 @@ export default function ProductManagement() {
       category: categories[0]?.slug || categories[0]?.name || ''
     });
     setImagePreview('');
+    setAdditionalPreviews([]);
     setShowModal(true);
   };
 
@@ -170,15 +188,55 @@ export default function ProductManagement() {
         ? prod.features
         : '';
 
+    const keyFeaturesStr = Array.isArray(prod.keyFeatures)
+      ? prod.keyFeatures.join('\n')
+      : typeof prod.keyFeatures === 'string'
+        ? prod.keyFeatures
+        : featuresStr;
+
+    const usesStr = Array.isArray(prod.applicationsInfo?.uses)
+      ? prod.applicationsInfo.uses.join('\n')
+      : typeof prod.applicationsInfo?.uses === 'string'
+        ? prod.applicationsInfo.uses
+        : '';
+
+    // Convert technicalSpecifications or specifications map to array format
+    let techSpecs = [];
+    if (Array.isArray(prod.technicalSpecifications) && prod.technicalSpecifications.length > 0) {
+      techSpecs = prod.technicalSpecifications.map(spec => ({
+        name: spec.name || '',
+        value: spec.value || ''
+      }));
+    } else if (prod.specifications && typeof prod.specifications === 'object') {
+      techSpecs = Object.entries(prod.specifications).map(([name, value]) => ({
+        name,
+        value: String(value)
+      }));
+    }
+
     setFormData({
       name: prod.name || '',
       category: prod.category || categories[0]?.slug || '',
       brand: prod.brand || '',
       sku: prod.sku || '',
       shortDescription: prod.shortDescription || '',
-      description: prod.description || '',
-      applications: prod.applications || '',
+      description: prod.description || prod.productOverview || '',
+      productOverview: prod.productOverview || prod.description || '',
+      keyFeatures: keyFeaturesStr,
+      applications: prod.applications || prod.applicationsInfo?.description || '',
+      applicationsInfo: {
+        description: prod.applicationsInfo?.description || prod.applications || '',
+        uses: usesStr,
+        instructions: prod.applicationsInfo?.instructions || ''
+      },
       features: featuresStr,
+      technicalSpecifications: techSpecs,
+      shippingReturns: {
+        shipping: prod.shippingReturns?.shipping || '',
+        delivery: prod.shippingReturns?.delivery || '',
+        returns: prod.shippingReturns?.returns || '',
+        warranty: prod.shippingReturns?.warranty || ''
+      },
       price: regularPrice,
       discountPrice: discountPrice,
       discountPercentage: discountPct,
@@ -187,7 +245,13 @@ export default function ProductManagement() {
       size: prod.size || '',
       weight: prod.weight || '',
       unit: prod.unit || '',
-      image: prod.image || '',
+      image: prod.primaryImage || prod.image || '',
+      primaryImage: prod.primaryImage || prod.image || '',
+      additionalImages: Array.isArray(prod.additionalImages)
+        ? prod.additionalImages
+        : Array.isArray(prod.productImages)
+          ? prod.productImages.filter(img => img && img !== (prod.primaryImage || prod.image))
+          : [],
       variants: Array.isArray(prod.variants) && prod.variants.length > 0
         ? prod.variants
         : [],
@@ -195,7 +259,13 @@ export default function ProductManagement() {
       isBestSeller: Boolean(prod.isBestSeller),
       isActive: prod.isActive !== false
     });
-    setImagePreview(prod.image || '');
+    setImagePreview(prod.primaryImage || prod.image || '');
+    setAdditionalPreviews(Array.isArray(prod.additionalImages)
+      ? prod.additionalImages
+      : Array.isArray(prod.productImages)
+        ? prod.productImages.filter(img => img && img !== (prod.primaryImage || prod.image))
+        : []
+    );
     setShowModal(true);
   };
 
@@ -217,9 +287,88 @@ export default function ProductManagement() {
     const reader = new FileReader();
     reader.onloadend = () => {
       setImagePreview(reader.result);
-      setFormData(prev => ({ ...prev, image: reader.result }));
+      setFormData(prev => ({
+        ...prev,
+        image: reader.result,
+        primaryImage: reader.result
+      }));
     };
     reader.readAsDataURL(file);
+  };
+
+  // Base64 Multiple Additional Images Upload
+  const handleAdditionalImagesChange = e => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+
+    const validFiles = files.filter(file => {
+      if (!['image/jpeg', 'image/png', 'image/webp', 'image/jpg'].includes(file.type)) {
+        alert(`File ${file.name} is not a supported format (JPG, PNG, WebP only).`);
+        return false;
+      }
+      if (file.size > 8 * 1024 * 1024) {
+        alert(`File ${file.name} exceeds 8MB size limit.`);
+        return false;
+      }
+      return true;
+    });
+
+    if (!validFiles.length) return;
+
+    let loadedCount = 0;
+    const newBase64Images = [];
+
+    validFiles.forEach(file => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        newBase64Images.push(reader.result);
+        loadedCount++;
+        if (loadedCount === validFiles.length) {
+          setAdditionalPreviews(prev => [...prev, ...newBase64Images]);
+          setFormData(prev => ({
+            ...prev,
+            additionalImages: [...(prev.additionalImages || []), ...newBase64Images]
+          }));
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+    // Reset file input value so same files can be re-selected if needed
+    e.target.value = '';
+  };
+
+  const removeAdditionalImage = indexToRemove => {
+    setAdditionalPreviews(prev => prev.filter((_, idx) => idx !== indexToRemove));
+    setFormData(prev => ({
+      ...prev,
+      additionalImages: (prev.additionalImages || []).filter((_, idx) => idx !== indexToRemove)
+    }));
+  };
+
+  // Technical Specifications helpers
+  const addSpecRow = () => {
+    setFormData(prev => ({
+      ...prev,
+      technicalSpecifications: [
+        ...(prev.technicalSpecifications || []),
+        { name: '', value: '' }
+      ]
+    }));
+  };
+
+  const updateSpecRow = (idx, field, val) => {
+    setFormData(prev => {
+      const updated = [...(prev.technicalSpecifications || [])];
+      updated[idx] = { ...updated[idx], [field]: val };
+      return { ...prev, technicalSpecifications: updated };
+    });
+  };
+
+  const removeSpecRow = idx => {
+    setFormData(prev => ({
+      ...prev,
+      technicalSpecifications: (prev.technicalSpecifications || []).filter((_, i) => i !== idx)
+    }));
   };
 
   // Variant helpers
@@ -316,12 +465,31 @@ export default function ProductManagement() {
           : Number(formData.discountPrice),
         discountPercentage,
         shortDescription: formData.shortDescription?.trim() || '',
-        description: formData.description?.trim() || '',
-        applications: formData.applications?.trim() || '',
-        features: (formData.features || '').split(/\r?\n/).map(f => f.trim()).filter(Boolean),
+        description: formData.description?.trim() || formData.productOverview?.trim() || '',
+        productOverview: formData.productOverview?.trim() || formData.description?.trim() || '',
+        keyFeatures: (formData.keyFeatures || formData.features || '').split(/\r?\n/).map(f => f.trim()).filter(Boolean),
+        applications: formData.applications?.trim() || formData.applicationsInfo?.description?.trim() || '',
+        applicationsInfo: {
+          description: formData.applicationsInfo?.description?.trim() || formData.applications?.trim() || '',
+          uses: (formData.applicationsInfo?.uses || '').split(/\r?\n/).map(u => u.trim()).filter(Boolean),
+          instructions: formData.applicationsInfo?.instructions?.trim() || ''
+        },
+        features: (formData.features || formData.keyFeatures || '').split(/\r?\n/).map(f => f.trim()).filter(Boolean),
+        technicalSpecifications: (formData.technicalSpecifications || [])
+          .map(spec => ({ name: spec.name?.trim(), value: spec.value?.trim() }))
+          .filter(spec => spec.name && spec.value),
+        shippingReturns: {
+          shipping: formData.shippingReturns?.shipping?.trim() || '',
+          delivery: formData.shippingReturns?.delivery?.trim() || '',
+          returns: formData.shippingReturns?.returns?.trim() || '',
+          warranty: formData.shippingReturns?.warranty?.trim() || ''
+        },
         mrp: formData.mrp === '' ? (formData.discountPrice ? Number(formData.price) : null) : Number(formData.mrp),
         stock: enteredStock,
-        variants: formData.variants.filter(variant => variant.name?.trim())
+        variants: formData.variants.filter(variant => variant.name?.trim()),
+        isFeatured: Boolean(formData.isFeatured),
+        isBestSeller: Boolean(formData.isBestSeller),
+        isActive: formData.isActive !== false
       };
 
       if (editingProduct) {
@@ -972,46 +1140,262 @@ export default function ProductManagement() {
                   />
                 </div>
 
-                {/* Full Product Description */}
-                <div>
-                  <label className="block text-[13.5px] font-semibold text-[#1E293B] mb-1.5">
-                    Full Product Description
-                  </label>
-                  <textarea
-                    rows={4}
-                    value={formData.description}
-                    onChange={e => setFormData({ ...formData, description: e.target.value })}
-                    placeholder="Detailed information about the product, formulation, and characteristics..."
-                    className="w-full p-3 bg-white text-[#1E293B] text-[14px] placeholder-[#94A3B8] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D] focus:ring-1 focus:ring-[#B8862D]"
-                  />
-                </div>
+                {/* Product Information & Description Section */}
+                <div className="border border-[#E2E8F0] rounded-xl p-4 sm:p-5 bg-[#F8FAFC] space-y-5">
+                  <div className="border-b border-slate-200 pb-2">
+                    <h4 className="text-[14.5px] font-bold text-[#1E293B]">
+                      Product Information &amp; Description
+                    </h4>
+                    <p className="text-[12px] text-[#64748B]">
+                      Configure the 5 detailed customer tabs (Full Description, Applications, Features, Specifications, Shipping &amp; Returns).
+                    </p>
+                  </div>
 
-                {/* Applications / Uses */}
-                <div>
-                  <label className="block text-[13.5px] font-semibold text-[#1E293B] mb-1.5">
-                    Applications / Uses
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={formData.applications}
-                    onChange={e => setFormData({ ...formData, applications: e.target.value })}
-                    placeholder="Where and how this product can be applied (e.g. Interior floors & walls, ceramic tiles, vitrified tiles)..."
-                    className="w-full p-3 bg-white text-[#1E293B] text-[14px] placeholder-[#94A3B8] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D] focus:ring-1 focus:ring-[#B8862D]"
-                  />
-                </div>
+                  {/* 1. Full Description & Overview */}
+                  <div className="space-y-3 bg-white p-3.5 rounded-lg border border-[#E2E8F0]">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-[13.5px] font-bold text-[#1E293B]">
+                        1. Full Description &amp; Overview
+                      </label>
+                      <span className="text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                        Tab 1: Description
+                      </span>
+                    </div>
+                    <div>
+                      <label className="block text-[12.5px] font-medium text-slate-700 mb-1">
+                        Product Overview
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={formData.productOverview}
+                        onChange={e => setFormData({
+                          ...formData,
+                          productOverview: e.target.value,
+                          description: e.target.value
+                        })}
+                        placeholder="Comprehensive overview of formulation, core performance, and surface compatibility..."
+                        className="w-full p-2.5 bg-[#F8FAFC] text-[#1E293B] text-[13.5px] placeholder-[#94A3B8] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D] focus:bg-white"
+                      />
+                    </div>
+                  </div>
 
-                {/* Product Features */}
-                <div>
-                  <label className="block text-[13.5px] font-semibold text-[#1E293B] mb-1.5">
-                    Product Features (One per line)
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={formData.features}
-                    onChange={e => setFormData({ ...formData, features: e.target.value })}
-                    placeholder="Ready to use, just add water&#10;Excellent bonding strength&#10;No shrinkage or cracking"
-                    className="w-full p-3 bg-white text-[#1E293B] text-[14px] placeholder-[#94A3B8] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D] focus:ring-1 focus:ring-[#B8862D]"
-                  />
+                  {/* 2. Applications & Uses */}
+                  <div className="space-y-3 bg-white p-3.5 rounded-lg border border-[#E2E8F0]">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-[13.5px] font-bold text-[#1E293B]">
+                        2. Applications &amp; Uses
+                      </label>
+                      <span className="text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                        Tab 2: Applications
+                      </span>
+                    </div>
+                    <div>
+                      <label className="block text-[12.5px] font-medium text-slate-700 mb-1">
+                        Where and How It Can Be Used
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={formData.applications}
+                        onChange={e => setFormData({
+                          ...formData,
+                          applications: e.target.value,
+                          applicationsInfo: { ...formData.applicationsInfo, description: e.target.value }
+                        })}
+                        placeholder="Suitable for interior and exterior stone surfaces, marble countertops, vitrified tiles..."
+                        className="w-full p-2.5 bg-[#F8FAFC] text-[#1E293B] text-[13.5px] placeholder-[#94A3B8] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D] focus:bg-white"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <label className="block text-[12px] font-medium text-slate-700 mb-1">
+                          Suitable Applications (One per line)
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={formData.applicationsInfo?.uses || ''}
+                          onChange={e => setFormData({
+                            ...formData,
+                            applicationsInfo: { ...formData.applicationsInfo, uses: e.target.value }
+                          })}
+                          placeholder="Marble floor polishing&#10;Granite edge sealing&#10;Tile joint grouting"
+                          className="w-full p-2.5 bg-[#F8FAFC] text-[#1E293B] text-[13px] placeholder-[#94A3B8] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D] focus:bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[12px] font-medium text-slate-700 mb-1">
+                          Usage / Application Instructions
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={formData.applicationsInfo?.instructions || ''}
+                          onChange={e => setFormData({
+                            ...formData,
+                            applicationsInfo: { ...formData.applicationsInfo, instructions: e.target.value }
+                          })}
+                          placeholder="Apply evenly with a clean microfiber cloth or floor pad. Allow 15 minutes to penetrate before buffing."
+                          className="w-full p-2.5 bg-[#F8FAFC] text-[#1E293B] text-[13px] placeholder-[#94A3B8] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D] focus:bg-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 3. Product Features */}
+                  <div className="space-y-3 bg-white p-3.5 rounded-lg border border-[#E2E8F0]">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-[13.5px] font-bold text-[#1E293B]">
+                        3. Product Features
+                      </label>
+                      <span className="text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                        Tab 3: Features
+                      </span>
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-medium text-slate-700 mb-1">
+                        Key Features List (One feature per line)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={formData.keyFeatures || formData.features || ''}
+                        onChange={e => setFormData({
+                          ...formData,
+                          features: e.target.value,
+                          keyFeatures: e.target.value
+                        })}
+                        placeholder="High gloss mirror finish on marble&#10;UV-resistant protective barrier&#10;Non-yellowing formulation"
+                        className="w-full p-2.5 bg-[#F8FAFC] text-[#1E293B] text-[13.5px] placeholder-[#94A3B8] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D] focus:bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  {/* 4. Technical Specifications */}
+                  <div className="space-y-3 bg-white p-3.5 rounded-lg border border-[#E2E8F0]">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <label className="block text-[13.5px] font-bold text-[#1E293B]">
+                          4. Technical Specifications
+                        </label>
+                        <p className="text-[11.5px] text-slate-500">
+                          Add structured rows (e.g. Weight – 20 KG, Coverage – 100 sq ft/L, Density – 1.1 g/cm³).
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={addSpecRow}
+                        className="text-[12px] bg-[#B8862D] text-white px-2.5 py-1 rounded font-semibold hover:bg-amber-700 transition-colors cursor-pointer"
+                      >
+                        + Add Spec Row
+                      </button>
+                    </div>
+
+                    {(formData.technicalSpecifications || []).length === 0 ? (
+                      <p className="text-[12px] text-slate-400 italic py-1">
+                        No technical specifications added yet. Click "+ Add Spec Row" to define parameters.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {formData.technicalSpecifications.map((spec, sIdx) => (
+                          <div key={sIdx} className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              placeholder="Spec Name (e.g. Weight, Coverage)"
+                              value={spec.name}
+                              onChange={e => updateSpecRow(sIdx, 'name', e.target.value)}
+                              className="flex-1 h-[36px] bg-[#F8FAFC] text-[13px] text-[#1E293B] px-3 rounded border border-[#E2E8F0] focus:outline-none focus:border-[#B8862D] focus:bg-white"
+                            />
+                            <input
+                              type="text"
+                              placeholder="Value (e.g. 20 KG, 150 sq ft)"
+                              value={spec.value}
+                              onChange={e => updateSpecRow(sIdx, 'value', e.target.value)}
+                              className="flex-1 h-[36px] bg-[#F8FAFC] text-[13px] text-[#1E293B] px-3 rounded border border-[#E2E8F0] focus:outline-none focus:border-[#B8862D] focus:bg-white"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => removeSpecRow(sIdx)}
+                              className="inline-flex h-9 w-9 items-center justify-center text-red-600 hover:text-red-700 hover:bg-red-50 rounded"
+                              title="Remove specification row"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 5. Shipping & Returns */}
+                  <div className="space-y-3 bg-white p-3.5 rounded-lg border border-[#E2E8F0]">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-[13.5px] font-bold text-[#1E293B]">
+                        5. Shipping &amp; Returns Policy
+                      </label>
+                      <span className="text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                        Tab 5: Shipping
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[12px] font-medium text-slate-700 mb-1">
+                          Shipping &amp; Dispatch Details
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={formData.shippingReturns?.shipping || ''}
+                          onChange={e => setFormData({
+                            ...formData,
+                            shippingReturns: { ...formData.shippingReturns, shipping: e.target.value }
+                          })}
+                          placeholder="Dispatched within 24–48 hours from authorized regional hub..."
+                          className="w-full p-2.5 bg-[#F8FAFC] text-[#1E293B] text-[13px] placeholder-[#94A3B8] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D] focus:bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[12px] font-medium text-slate-700 mb-1">
+                          Delivery Timeframes
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={formData.shippingReturns?.delivery || ''}
+                          onChange={e => setFormData({
+                            ...formData,
+                            shippingReturns: { ...formData.shippingReturns, delivery: e.target.value }
+                          })}
+                          placeholder="Doorstep delivery in 2–4 days for metro cities, 4–7 days nationwide..."
+                          className="w-full p-2.5 bg-[#F8FAFC] text-[#1E293B] text-[13px] placeholder-[#94A3B8] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D] focus:bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[12px] font-medium text-slate-700 mb-1">
+                          Return Policy
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={formData.shippingReturns?.returns || ''}
+                          onChange={e => setFormData({
+                            ...formData,
+                            shippingReturns: { ...formData.shippingReturns, returns: e.target.value }
+                          })}
+                          placeholder="7-Day hassle-free return on unopened containers with intact seal..."
+                          className="w-full p-2.5 bg-[#F8FAFC] text-[#1E293B] text-[13px] placeholder-[#94A3B8] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D] focus:bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[12px] font-medium text-slate-700 mb-1">
+                          Warranty / Manufacturer Guarantee
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={formData.shippingReturns?.warranty || ''}
+                          onChange={e => setFormData({
+                            ...formData,
+                            shippingReturns: { ...formData.shippingReturns, warranty: e.target.value }
+                          })}
+                          placeholder="100% Genuine manufacturer authentic chemical warranty..."
+                          className="w-full p-2.5 bg-[#F8FAFC] text-[#1E293B] text-[13px] placeholder-[#94A3B8] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D] focus:bg-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Dynamic Product Variants */}
@@ -1057,31 +1441,100 @@ export default function ProductManagement() {
                 </div>
 
                 {/* Product Image Upload */}
-                <div>
-                  <label className="block text-[13.5px] font-semibold text-[#1E293B] mb-1.5">
-                    Primary Image
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <label className="flex-1 flex flex-col items-center justify-center p-4 border border-dashed border-[#E2E8F0] hover:border-[#B8862D] rounded-md cursor-pointer bg-[#F8FAFC]">
+                <div className="space-y-4">
+                  {/* Primary Image */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-[13.5px] font-semibold text-[#1E293B]">
+                        Primary Image
+                      </label>
+                      <span className="text-[11.5px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded font-medium border border-amber-200">
+                        Main Display Image
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <label className="flex-1 flex flex-col items-center justify-center p-4 border border-dashed border-[#E2E8F0] hover:border-[#B8862D] rounded-md cursor-pointer bg-[#F8FAFC] transition-colors">
+                        <Upload className="w-4 h-4 text-[#64748B] mb-1" />
+                        <span className="text-[12.5px] text-[#64748B] font-medium">Click to browse primary image</span>
+                        <span className="text-[11px] text-[#94A3B8]">JPG, PNG, WebP up to 8MB</span>
+                        <input type="file" accept="image/*" onChange={handleImageChange} className="hidden" />
+                      </label>
+
+                      {imagePreview && (
+                        <div className="relative w-20 h-20 rounded-lg border-2 border-[#B8862D] overflow-hidden bg-white p-1 shadow-2xs flex-shrink-0">
+                          <img src={imagePreview} alt="Primary Preview" className="w-full h-full object-contain" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setImagePreview('');
+                              setFormData(prev => ({ ...prev, image: '', primaryImage: '' }));
+                            }}
+                            className="absolute right-0 top-0 inline-flex h-6 w-6 items-center justify-center rounded-bl-lg bg-slate-900 hover:bg-red-600 text-white transition-colors cursor-pointer"
+                            aria-label="Remove primary image"
+                            title="Remove Primary Image"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Additional Product Images */}
+                  <div className="pt-2 border-t border-slate-100">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-[13.5px] font-semibold text-[#1E293B]">
+                        Additional Product Images
+                      </label>
+                      <span className="text-[11.5px] text-slate-500 font-medium">
+                        Gallery / Multi-angle Previews ({additionalPreviews.length})
+                      </span>
+                    </div>
+                    <label className="w-full flex flex-col items-center justify-center p-4 border border-dashed border-[#E2E8F0] hover:border-[#B8862D] rounded-md cursor-pointer bg-[#F8FAFC] transition-colors">
                       <Upload className="w-4 h-4 text-[#64748B] mb-1" />
-                      <span className="text-[12.5px] text-[#64748B] font-medium">Click to browse image file</span>
-                      <input type="file" accept="image/*" onChange={handleImageChange} className="hidden" />
+                      <span className="text-[12.5px] text-[#64748B] font-medium">Click to select multiple additional images</span>
+                      <span className="text-[11px] text-[#94A3B8]">Select one or multiple files at once</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={handleAdditionalImagesChange}
+                        className="hidden"
+                      />
                     </label>
 
-                    {imagePreview && (
-                      <div className="relative w-16 h-16 rounded border border-[#E2E8F0] overflow-hidden bg-white p-1">
-                        <img src={imagePreview} alt="Preview" className="w-full h-full object-contain" />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setImagePreview('');
-                            setFormData(prev => ({ ...prev, image: '' }));
-                          }}
-                          className="absolute right-0 top-0 inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-white"
-                          aria-label="Remove image"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
+                    {/* Additional Images Thumbnail Previews */}
+                    {additionalPreviews.length > 0 && (
+                      <div className="mt-3">
+                        <p className="text-[11px] font-medium text-slate-500 mb-2">
+                          Attached Gallery Images:
+                        </p>
+                        <div className="grid grid-cols-4 sm:grid-cols-6 gap-2.5">
+                          {additionalPreviews.map((imgSrc, idx) => (
+                            <div
+                              key={idx}
+                              className="relative aspect-square rounded-lg border border-[#E2E8F0] overflow-hidden bg-white p-1 group shadow-2xs"
+                            >
+                              <img
+                                src={imgSrc}
+                                alt={`Gallery ${idx + 1}`}
+                                className="w-full h-full object-contain"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => removeAdditionalImage(idx)}
+                                className="absolute right-0 top-0 inline-flex h-5 w-5 items-center justify-center rounded-bl-md bg-slate-900/90 hover:bg-red-600 text-white transition-colors cursor-pointer"
+                                aria-label={`Remove additional image ${idx + 1}`}
+                                title="Remove Image"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                              <span className="absolute left-1 bottom-1 text-[9px] font-bold bg-black/70 text-white px-1 rounded">
+                                #{idx + 1}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>

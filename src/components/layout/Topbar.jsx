@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Menu } from 'lucide-react';
+import { Menu, LogOut } from 'lucide-react';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import api from '../../services/apiClient';
 
 export default function Topbar({ title, subtitle, onMenuClick }) {
-  const { admin } = useAdminAuth();
+  const { admin, logout } = useAdminAuth();
   const [serverStatus, setServerStatus] = useState('checking'); // 'connected' | 'offline' | 'checking'
 
   useEffect(() => {
@@ -80,14 +80,18 @@ export default function Topbar({ title, subtitle, onMenuClick }) {
           </span>
         </div>
 
-        {/* User Mini Avatar & Name */}
-        <div className="flex items-center gap-2 border-l border-[#E2E8F0] pl-2 sm:gap-2.5 sm:pl-3">
-          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md border border-[#E2D9C8] bg-[#F8F3E9] text-[13px] font-bold text-[#B8862D]">
-            {admin?.name?.charAt(0) || 'A'}
-          </div>
-          <span className="hidden max-w-[140px] truncate text-[14px] font-semibold tracking-tight text-[#1E293B] md:inline">
-            {admin?.name || 'Administrator'}
-          </span>
+        {/* Logout Button */}
+        <div className="border-l border-[#E2E8F0] pl-2 sm:pl-3">
+          <button
+            type="button"
+            onClick={logout}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50/70 hover:bg-red-100 text-red-700 text-xs sm:text-[13px] font-semibold transition-all duration-200 cursor-pointer shadow-2xs hover:shadow-xs active:scale-95"
+            title="Sign out of Admin Panel"
+            aria-label="Logout"
+          >
+            <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-red-600 flex-shrink-0" />
+            <span>Logout</span>
+          </button>
         </div>
       </div>
     </header>
