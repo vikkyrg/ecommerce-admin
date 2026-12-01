@@ -375,7 +375,7 @@ export default function ProductManagement() {
   const addVariantRow = () => {
     setFormData(prev => ({
       ...prev,
-      variants: [...prev.variants, { name: '', size: '', weight: '', unit: '', price: null, stock: null }]
+      variants: [...prev.variants, { name: '', size: '', weight: '', unit: '', colorName: '', colorHex: '', price: null, stock: null }]
     }));
   };
 
@@ -486,7 +486,22 @@ export default function ProductManagement() {
         },
         mrp: formData.mrp === '' ? (formData.discountPrice ? Number(formData.price) : null) : Number(formData.mrp),
         stock: enteredStock,
-        variants: formData.variants.filter(variant => variant.name?.trim()),
+        variants: (formData.variants || [])
+          .filter(variant => variant.name?.trim())
+          .map((variant, idx) => ({
+            ...(variant._id ? { _id: variant._id } : {}),
+            name: variant.name.trim(),
+            colorName: variant.colorName?.trim() || '',
+            colorHex: variant.colorHex?.trim() || '',
+            price: variant.price !== '' && variant.price != null ? Number(variant.price) : null,
+            stock: variant.stock !== '' && variant.stock != null ? Number(variant.stock) : null,
+            sku: variant.sku?.trim() || `${(formData.sku || formData.name || 'VAR').toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 8)}-${idx + 1}`,
+            description: variant.description?.trim() || '',
+            image: variant.image && typeof variant.image === 'object' && variant.image.data
+              ? { data: variant.image.data, contentType: variant.image.contentType || 'image/jpeg' }
+              : { data: '', contentType: '' },
+            size: variant.size?.trim() || ''
+          })),
         isFeatured: Boolean(formData.isFeatured),
         isBestSeller: Boolean(formData.isBestSeller),
         isActive: formData.isActive !== false
@@ -1412,30 +1427,132 @@ export default function ProductManagement() {
                   </div>
 
                   {formData.variants?.map((v, i) => (
-                    <div key={i} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                      <input
-                        type="text"
-                        placeholder="Variant Name / Size"
-                        value={v.name}
-                        onChange={e => updateVariantRow(i, 'name', e.target.value)}
-                        className="flex-1 min-w-[150px] h-[36px] bg-white text-[13px] text-[#1E293B] px-3 rounded border border-[#E2E8F0] focus:outline-none focus:border-[#B8862D]"
-                      />
-                      <input
-                        type="text"
-                        placeholder="Size / Weight"
-                        value={v.size || v.weight || ''}
-                        onChange={e => updateVariantRow(i, 'size', e.target.value)}
-                        className="h-[36px] w-full rounded border border-[#E2E8F0] bg-white px-3 text-[13px] text-[#1E293B] focus:outline-none focus:border-[#B8862D] sm:w-32"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeVariantRow(i)}
-                        className="inline-flex h-10 w-10 items-center justify-center text-red-600 hover:text-red-700"
-                        aria-label={`Remove variant ${i + 1}`}
-                        title="Remove Variant"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
+                    <div key={i} className="p-3 bg-white rounded-md border border-[#E2E8F0] space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                        <input
+                          type="text"
+                          placeholder="Variant Name (e.g. 1L, Black - 30kg)"
+                          value={v.name || ''}
+                          onChange={e => updateVariantRow(i, 'name', e.target.value)}
+                          className="sm:col-span-4 h-[36px] bg-white text-[13px] text-[#1E293B] px-3 rounded border border-[#E2E8F0] focus:outline-none focus:border-[#B8862D]"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          placeholder="Price (₹)"
+                          value={v.price ?? ''}
+                          onChange={e => updateVariantRow(i, 'price', e.target.value)}
+                          className="sm:col-span-2 h-[36px] bg-white text-[13px] text-[#1E293B] px-3 rounded border border-[#E2E8F0] focus:outline-none focus:border-[#B8862D]"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          placeholder="Stock"
+                          value={v.stock ?? ''}
+                          onChange={e => updateVariantRow(i, 'stock', e.target.value)}
+                          className="sm:col-span-2 h-[36px] bg-white text-[13px] text-[#1E293B] px-3 rounded border border-[#E2E8F0] focus:outline-none focus:border-[#B8862D]"
+                        />
+                        <input
+                          type="text"
+                          placeholder="SKU (optional)"
+                          value={v.sku || ''}
+                          onChange={e => updateVariantRow(i, 'sku', e.target.value)}
+                          className="sm:col-span-3 h-[36px] bg-white text-[13px] text-[#1E293B] px-3 rounded border border-[#E2E8F0] focus:outline-none focus:border-[#B8862D]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeVariantRow(i)}
+                          className="sm:col-span-1 inline-flex h-9 w-9 items-center justify-center text-red-600 hover:text-red-700 justify-self-end cursor-pointer"
+                          aria-label={`Remove variant ${i + 1}`}
+                          title="Remove Variant"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                        <input
+                          type="text"
+                          placeholder="Color Name (opt, e.g. Black)"
+                          value={v.colorName || ''}
+                          onChange={e => updateVariantRow(i, 'colorName', e.target.value)}
+                          className="sm:col-span-3 h-[34px] bg-[#F8FAFC] text-[12.5px] text-[#1E293B] px-3 rounded border border-[#E2E8F0] focus:outline-none focus:border-[#B8862D]"
+                        />
+                        <div className="sm:col-span-2 flex items-center gap-1.5 h-[34px] px-2 bg-[#F8FAFC] rounded border border-[#E2E8F0]">
+                          <input
+                            type="color"
+                            value={v.colorHex && /^#[0-9A-Fa-f]{6}$/.test(v.colorHex) ? v.colorHex : '#000000'}
+                            onChange={e => updateVariantRow(i, 'colorHex', e.target.value)}
+                            className="w-6 h-6 rounded border-0 cursor-pointer bg-transparent p-0"
+                            title="Pick variant color"
+                          />
+                          <span className="text-[11px] font-mono text-[#64748B] truncate">{v.colorHex || 'Color'}</span>
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="Variant Description (optional)"
+                          value={v.description || ''}
+                          onChange={e => updateVariantRow(i, 'description', e.target.value)}
+                          className="sm:col-span-4 h-[34px] bg-[#F8FAFC] text-[12.5px] text-[#1E293B] px-3 rounded border border-[#E2E8F0] focus:outline-none focus:border-[#B8862D]"
+                        />
+                        <div className="sm:col-span-3 flex items-center gap-2">
+                          <label className="flex-1 h-[34px] px-2.5 rounded border border-dashed border-[#CBD5E1] hover:border-[#B8862D] bg-[#F8FAFC] flex items-center justify-center text-[11.5px] text-[#64748B] cursor-pointer truncate">
+                            <span>{(v.image?.data || (typeof v.image === 'string' && v.image)) ? 'Replace Image' : 'Variant Image (opt)'}</span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,image/jpg"
+                              className="hidden"
+                              onChange={e => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                if (!['image/jpeg', 'image/png', 'image/webp', 'image/jpg'].includes(file.type)) {
+                                  alert('Only JPG, JPEG, PNG, and WebP images are supported.');
+                                  return;
+                                }
+                                if (file.size > 2 * 1024 * 1024) {
+                                  alert('Variant image must be under 2MB to stay within database document limits.');
+                                  return;
+                                }
+                                const reader = new FileReader();
+                                reader.onloadend = () => {
+                                  const resultStr = String(reader.result || '');
+                                  const base64Data = resultStr.includes(',') ? resultStr.split(',')[1] : resultStr;
+                                  updateVariantRow(i, 'image', {
+                                    data: base64Data,
+                                    contentType: file.type || 'image/jpeg'
+                                  });
+                                };
+                                reader.readAsDataURL(file);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                          {(v.image?.data || (typeof v.image === 'string' && v.image)) && (
+                            <div className="relative flex-shrink-0">
+                              <img
+                                src={
+                                  typeof v.image === 'string'
+                                    ? v.image
+                                    : v.image.data.startsWith('data:')
+                                      ? v.image.data
+                                      : `data:${v.image.contentType || 'image/jpeg'};base64,${v.image.data}`
+                                }
+                                alt={v.name}
+                                className="w-8 h-8 rounded border border-[#E2E8F0] object-contain bg-white"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => updateVariantRow(i, 'image', { data: '', contentType: '' })}
+                                className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-slate-900 hover:bg-red-600 text-white flex items-center justify-center text-[10px] cursor-pointer"
+                                title="Remove Variant Image"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   ))}
                 </div>
