@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams, useOutletContext } from 'react-router-dom';
 import {
   Package,
@@ -55,6 +55,30 @@ export default function ProductManagement() {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedBrand, setSelectedBrand] = useState('All');
   const [selectedStatus, setSelectedStatus] = useState('All');
+  const [showVariationTypeMenu, setShowVariationTypeMenu] = useState(false);
+  const [variationMenuDirection, setVariationMenuDirection] = useState('down');
+  const variationMenuRef = useRef(null);
+  const [optionDrafts, setOptionDrafts] = useState({});
+
+  useEffect(() => {
+    if (!showVariationTypeMenu) return;
+    const handleClickOutside = e => {
+      if (variationMenuRef.current && !variationMenuRef.current.contains(e.target)) {
+        setShowVariationTypeMenu(false);
+      }
+    };
+    const handleKeyDown = e => {
+      if (e.key === 'Escape') {
+        setShowVariationTypeMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showVariationTypeMenu]);
   const [selectedStockStatus, setSelectedStockStatus] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
@@ -99,6 +123,7 @@ export default function ProductManagement() {
     image: '',
     primaryImage: '',
     additionalImages: [],
+    attributes: [],
     variants: [],
     isFeatured: false,
     isBestSeller: false,
@@ -252,6 +277,18 @@ export default function ProductManagement() {
         : Array.isArray(prod.productImages)
           ? prod.productImages.filter(img => img && img !== (prod.primaryImage || prod.image))
           : [],
+      attributes: Array.isArray(prod.attributes) && prod.attributes.length > 0
+        ? prod.attributes.map((attr, idx) => ({
+          name: attr.name || 'Custom',
+          displayOrder: attr.displayOrder ?? idx,
+          options: Array.isArray(attr.options)
+            ? attr.options.map(opt => ({
+              value: opt.label || opt.value || '',
+              colorHex: opt.colorHex || opt.colorCode || '#000000'
+            }))
+            : []
+        }))
+        : [],
       variants: Array.isArray(prod.variants) && prod.variants.length > 0
         ? prod.variants
         : [],
@@ -371,26 +408,176 @@ export default function ProductManagement() {
     }));
   };
 
-  // Variant helpers
-  const addVariantRow = () => {
+  // Attribute & Combination Variant helpers
+  const ATTRIBUTE_TYPES = ['Colour', 'Size', 'Thickness', 'Weight', 'Length', 'Packaging', 'Material', 'Model', 'Custom'];
+
+  const addAttributeGroup = selectedType => {
+    const typeName = selectedType || 'Custom';
     setFormData(prev => ({
       ...prev,
-      variants: [...prev.variants, { name: '', size: '', weight: '', unit: '', colorName: '', colorHex: '', price: null, stock: null }]
+      attributes: [
+        ...(prev.attributes || []),
+        {
+          name: typeName === 'Custom' ? '' : typeName,
+          isCustom: typeName === 'Custom',
+          displayOrder: (prev.attributes || []).length,
+          options: [{ value: '', colorHex: '#000000' }]
+        }
+      ]
+    }));
+    setShowVariationTypeMenu(false);
+  };
+
+  const updateAttributeType = (attrIdx, selectedType) => {
+    setFormData(prev => {
+      const updated = [...(prev.attributes || [])];
+      if (selectedType === 'Custom') {
+        updated[attrIdx] = { ...updated[attrIdx], isCustom: true, name: '' };
+      } else {
+        updated[attrIdx] = { ...updated[attrIdx], isCustom: false, name: selectedType };
+      }
+      return { ...prev, attributes: updated };
+    });
+  };
+
+  const updateCustomAttributeName = (attrIdx, customName) => {
+    setFormData(prev => {
+      const updated = [...(prev.attributes || [])];
+      updated[attrIdx] = { ...updated[attrIdx], name: customName };
+      return { ...prev, attributes: updated };
+    });
+  };
+
+  const deleteAttributeGroup = attrIdx => {
+    setFormData(prev => ({
+      ...prev,
+      attributes: (prev.attributes || []).filter((_, i) => i !== attrIdx)
     }));
   };
 
-  const updateVariantRow = (idx, field, val) => {
+  const addAttributeOption = attrIdx => {
     setFormData(prev => {
-      const updated = [...prev.variants];
+      const updated = [...(prev.attributes || [])];
+      const currentOptions = updated[attrIdx]?.options || [];
+      updated[attrIdx] = {
+        ...updated[attrIdx],
+        options: [...currentOptions, { value: '', colorHex: '#000000' }]
+      };
+      return { ...prev, attributes: updated };
+    });
+  };
+
+  const updateAttributeOption = (attrIdx, optIdx, field, val) => {
+    setFormData(prev => {
+      const updated = [...(prev.attributes || [])];
+      const opts = [...(updated[attrIdx]?.options || [])];
+      opts[optIdx] = { ...opts[optIdx], [field]: val };
+      updated[attrIdx] = { ...updated[attrIdx], options: opts };
+      return { ...prev, attributes: updated };
+    });
+  };
+
+  const removeAttributeOption = (attrIdx, optIdx) => {
+    setFormData(prev => {
+      const updated = [...(prev.attributes || [])];
+      updated[attrIdx] = {
+        ...updated[attrIdx],
+        options: (updated[attrIdx]?.options || []).filter((_, i) => i !== optIdx)
+      };
+      return { ...prev, attributes: updated };
+    });
+  };
+
+  const generateVariations = () => {
+    setFormData(prev => {
+      const validAttrs = (prev.attributes || [])
+        .map(attr => ({
+          name: (attr.name || '').trim(),
+          options: (attr.options || []).filter(o => (o.value || '').trim() !== '')
+        }))
+        .filter(attr => attr.name && attr.options.length > 0);
+
+      if (validAttrs.length === 0) {
+        return { ...prev, variants: [] };
+      }
+
+      // Cartesian product
+      let combos = [[]];
+      for (const attr of validAttrs) {
+        const next = [];
+        for (const existing of combos) {
+          for (const opt of attr.options) {
+            next.push([
+              ...existing,
+              {
+                name: attr.name,
+                value: opt.value.trim(),
+                colorHex: attr.name.toLowerCase() === 'colour' || attr.name.toLowerCase() === 'color'
+                  ? (opt.colorHex || '#000000')
+                  : ''
+              }
+            ]);
+          }
+        }
+        combos = next;
+      }
+
+      const existingVariants = prev.variants || [];
+      const skuPrefix = (prev.sku || prev.name || 'VAR').toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 8) || 'VAR';
+
+      const newVariants = combos.map((combo, idx) => {
+        const comboKey = combo.map(c => `${c.name.toLowerCase()}:${c.value.toLowerCase()}`).join('|');
+        const matched = existingVariants.find(ev => {
+          if (Array.isArray(ev.attributes) && ev.attributes.length > 0) {
+            const evKey = ev.attributes.map(a => `${(a.name || '').toLowerCase()}:${(a.value || '').toLowerCase()}`).join('|');
+            return evKey === comboKey;
+          }
+          return false;
+        });
+
+        const colourAttr = combo.find(c => c.name.toLowerCase() === 'colour' || c.name.toLowerCase() === 'color');
+        const comboName = combo.map(c => c.value).join(' / ');
+
+        if (matched) {
+          return {
+            ...matched,
+            name: comboName,
+            attributes: combo.map(({ name, value }) => ({ name, value })),
+            colorName: colourAttr ? colourAttr.value : (matched.colorName || ''),
+            colorHex: colourAttr ? colourAttr.colorHex : (matched.colorHex || '')
+          };
+        }
+
+        return {
+          name: comboName,
+          attributes: combo.map(({ name, value }) => ({ name, value })),
+          colorName: colourAttr ? colourAttr.value : '',
+          colorHex: colourAttr ? colourAttr.colorHex : '',
+          price: prev.price !== '' && prev.price != null ? Number(prev.price) : '',
+          originalPrice: prev.mrp !== '' && prev.mrp != null ? Number(prev.mrp) : '',
+          stock: prev.stock !== '' && prev.stock != null ? Number(prev.stock) : 0,
+          sku: `${skuPrefix}-${idx + 1}`,
+          isActive: true,
+          image: { data: '', contentType: '' }
+        };
+      });
+
+      return { ...prev, variants: newVariants };
+    });
+  };
+
+  const updateCombinationRow = (idx, field, val) => {
+    setFormData(prev => {
+      const updated = [...(prev.variants || [])];
       updated[idx] = { ...updated[idx], [field]: val };
       return { ...prev, variants: updated };
     });
   };
 
-  const removeVariantRow = idx => {
+  const removeCombinationRow = idx => {
     setFormData(prev => ({
       ...prev,
-      variants: prev.variants.filter((_, i) => i !== idx)
+      variants: (prev.variants || []).filter((_, i) => i !== idx)
     }));
   };
 
@@ -486,17 +673,33 @@ export default function ProductManagement() {
         },
         mrp: formData.mrp === '' ? (formData.discountPrice ? Number(formData.price) : null) : Number(formData.mrp),
         stock: enteredStock,
+        attributes: (formData.attributes || [])
+          .map((attr, idx) => ({
+            name: (attr.name || '').trim(),
+            displayOrder: idx,
+            options: (attr.options || [])
+              .filter(opt => (opt.value || opt.label || '').trim() !== '')
+              .map(opt => ({
+                label: (opt.value || opt.label || '').trim(),
+                colorHex: (attr.name || '').trim().toLowerCase() === 'colour' || (attr.name || '').trim().toLowerCase() === 'color'
+                  ? (opt.colorHex || '#000000')
+                  : ''
+              }))
+          }))
+          .filter(attr => attr.name && attr.options.length > 0),
         variants: (formData.variants || [])
           .filter(variant => variant.name?.trim())
           .map((variant, idx) => ({
             ...(variant._id ? { _id: variant._id } : {}),
             name: variant.name.trim(),
+            attributes: Array.isArray(variant.attributes) ? variant.attributes : [],
             colorName: variant.colorName?.trim() || '',
             colorHex: variant.colorHex?.trim() || '',
             price: variant.price !== '' && variant.price != null ? Number(variant.price) : null,
+            originalPrice: variant.originalPrice !== '' && variant.originalPrice != null ? Number(variant.originalPrice) : null,
             stock: variant.stock !== '' && variant.stock != null ? Number(variant.stock) : null,
             sku: variant.sku?.trim() || `${(formData.sku || formData.name || 'VAR').toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 8)}-${idx + 1}`,
-            description: variant.description?.trim() || '',
+            isActive: variant.isActive !== false,
             image: variant.image && typeof variant.image === 'object' && variant.image.data
               ? { data: variant.image.data, contentType: variant.image.contentType || 'image/jpeg' }
               : { data: '', contentType: '' },
@@ -834,9 +1037,9 @@ export default function ProductManagement() {
                               ? `₹${Number(p.discountPrice).toLocaleString('en-IN')}`
                               : '—'}
                           </div>
-                        {p.variants?.length > 1 && (
-                          <span className="text-[12px] text-[#64748B] block mt-0.5">{p.variants.length} options</span>
-                        )}
+                          {p.variants?.length > 1 && (
+                            <span className="text-[12px] text-[#64748B] block mt-0.5">{p.variants.length} options</span>
+                          )}
                         </div>
                       </td>
 
@@ -961,8 +1164,8 @@ export default function ProductManagement() {
         {/* Dynamic Add / Edit Product Modal */}
         {showModal && (
           <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-slate-900/40 p-2 sm:items-center sm:p-4">
-          <div className="relative my-auto flex max-h-[calc(100dvh-1rem)] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-[#E2E8F0] bg-white shadow-lg sm:max-h-[90vh]">
-            <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-4 sm:px-6">
+            <div className="relative my-auto flex max-h-[calc(100dvh-1rem)] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-[#E2E8F0] bg-white shadow-lg sm:max-h-[90vh]">
+              <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-4 sm:px-6">
                 <h3 className="text-[18px] font-[650] text-[#1E293B] tracking-tight">
                   {editingProduct ? 'Edit Product' : 'Add Product'}
                 </h3>
@@ -1413,148 +1616,408 @@ export default function ProductManagement() {
                   </div>
                 </div>
 
-                {/* Dynamic Product Variants */}
-                <div className="border border-[#E2E8F0] rounded-md p-4 bg-[#F8FAFC] space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[13.5px] font-semibold text-[#1E293B]">Product Variants &amp; Packaging</span>
-                    <button
-                      type="button"
-                      onClick={addVariantRow}
-                      className="text-[12.5px] text-[#B8862D] font-semibold hover:underline cursor-pointer"
-                    >
-                      + Add Variant
-                    </button>
+                {/* Product Variants & Packaging */}
+                <div className="border border-[#E2E8F0] rounded-lg p-5 bg-white space-y-4">
+                  <div className="space-y-3">
+                    <div>
+                      <h3 className="text-[15px] font-semibold text-[#1E293B]">Product Variants &amp; Packaging</h3>
+                      <p className="text-[12.5px] text-[#64748B] mt-0.5">
+                        Add different product options such as Colour, Size, Thickness, Weight and Packaging.
+                      </p>
+                    </div>
+                    <div className="relative inline-block" ref={variationMenuRef}>
+                      <button
+                        type="button"
+                        aria-expanded={showVariationTypeMenu}
+                        aria-haspopup="listbox"
+                        onClick={e => {
+                          if (!showVariationTypeMenu) {
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const spaceBelow = window.innerHeight - rect.bottom;
+                            setVariationMenuDirection(spaceBelow < 340 ? 'up' : 'down');
+                          }
+                          setShowVariationTypeMenu(prev => !prev);
+                        }}
+                        className="px-4 py-2 rounded-md bg-[#B8862D] hover:bg-[#A07425] text-white text-[13px] font-semibold shadow-sm cursor-pointer transition-colors"
+                      >
+                        + Add Attribute
+                      </button>
+                      {showVariationTypeMenu && (
+                        <div
+                          role="listbox"
+                          className={`absolute left-0 w-56 bg-white border border-[#E2E8F0] rounded-lg shadow-xl z-50 py-1.5 ${
+                            variationMenuDirection === 'up' ? 'bottom-full mb-2' : 'top-full mt-2'
+                          }`}
+                        >
+                          <div className="px-3.5 py-1.5 text-[11px] font-semibold text-[#64748B] uppercase tracking-wider border-b border-[#F1F5F9]">
+                            Select Variation Type
+                          </div>
+                          {ATTRIBUTE_TYPES.map(type => {
+                            const alreadyAdded =
+                              type !== 'Custom' &&
+                              (formData.attributes || []).some(
+                                a => (a.name || '').trim().toLowerCase() === type.toLowerCase()
+                              );
+                            return (
+                              <button
+                                key={type}
+                                type="button"
+                                role="option"
+                                disabled={alreadyAdded}
+                                onClick={() => addAttributeGroup(type)}
+                                className={`w-full text-left px-3.5 py-2 text-[13px] font-medium transition-colors flex items-center justify-between ${
+                                  alreadyAdded
+                                    ? 'text-[#94A3B8] bg-[#F8FAFC] cursor-not-allowed'
+                                    : 'text-[#1E293B] hover:bg-[#FFFBEB] hover:text-[#B8862D] cursor-pointer'
+                                }`}
+                              >
+                                <span>{type}</span>
+                                {alreadyAdded && <span className="text-[11px] text-[#94A3B8]">Added</span>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
-                  {formData.variants?.map((v, i) => (
-                    <div key={i} className="p-3 bg-white rounded-md border border-[#E2E8F0] space-y-2.5">
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                        <input
-                          type="text"
-                          placeholder="Variant Name (e.g. 1L, Black - 30kg)"
-                          value={v.name || ''}
-                          onChange={e => updateVariantRow(i, 'name', e.target.value)}
-                          className="sm:col-span-4 h-[36px] bg-white text-[13px] text-[#1E293B] px-3 rounded border border-[#E2E8F0] focus:outline-none focus:border-[#B8862D]"
-                        />
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          placeholder="Price (₹)"
-                          value={v.price ?? ''}
-                          onChange={e => updateVariantRow(i, 'price', e.target.value)}
-                          className="sm:col-span-2 h-[36px] bg-white text-[13px] text-[#1E293B] px-3 rounded border border-[#E2E8F0] focus:outline-none focus:border-[#B8862D]"
-                        />
-                        <input
-                          type="number"
-                          min="0"
-                          step="1"
-                          placeholder="Stock"
-                          value={v.stock ?? ''}
-                          onChange={e => updateVariantRow(i, 'stock', e.target.value)}
-                          className="sm:col-span-2 h-[36px] bg-white text-[13px] text-[#1E293B] px-3 rounded border border-[#E2E8F0] focus:outline-none focus:border-[#B8862D]"
-                        />
-                        <input
-                          type="text"
-                          placeholder="SKU (optional)"
-                          value={v.sku || ''}
-                          onChange={e => updateVariantRow(i, 'sku', e.target.value)}
-                          className="sm:col-span-3 h-[36px] bg-white text-[13px] text-[#1E293B] px-3 rounded border border-[#E2E8F0] focus:outline-none focus:border-[#B8862D]"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => removeVariantRow(i)}
-                          className="sm:col-span-1 inline-flex h-9 w-9 items-center justify-center text-red-600 hover:text-red-700 justify-self-end cursor-pointer"
-                          aria-label={`Remove variant ${i + 1}`}
-                          title="Remove Variant"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                        <input
-                          type="text"
-                          placeholder="Color Name (opt, e.g. Black)"
-                          value={v.colorName || ''}
-                          onChange={e => updateVariantRow(i, 'colorName', e.target.value)}
-                          className="sm:col-span-3 h-[34px] bg-[#F8FAFC] text-[12.5px] text-[#1E293B] px-3 rounded border border-[#E2E8F0] focus:outline-none focus:border-[#B8862D]"
-                        />
-                        <div className="sm:col-span-2 flex items-center gap-1.5 h-[34px] px-2 bg-[#F8FAFC] rounded border border-[#E2E8F0]">
-                          <input
-                            type="color"
-                            value={v.colorHex && /^#[0-9A-Fa-f]{6}$/.test(v.colorHex) ? v.colorHex : '#000000'}
-                            onChange={e => updateVariantRow(i, 'colorHex', e.target.value)}
-                            className="w-6 h-6 rounded border-0 cursor-pointer bg-transparent p-0"
-                            title="Pick variant color"
-                          />
-                          <span className="text-[11px] font-mono text-[#64748B] truncate">{v.colorHex || 'Color'}</span>
-                        </div>
-                        <input
-                          type="text"
-                          placeholder="Variant Description (optional)"
-                          value={v.description || ''}
-                          onChange={e => updateVariantRow(i, 'description', e.target.value)}
-                          className="sm:col-span-4 h-[34px] bg-[#F8FAFC] text-[12.5px] text-[#1E293B] px-3 rounded border border-[#E2E8F0] focus:outline-none focus:border-[#B8862D]"
-                        />
-                        <div className="sm:col-span-3 flex items-center gap-2">
-                          <label className="flex-1 h-[34px] px-2.5 rounded border border-dashed border-[#CBD5E1] hover:border-[#B8862D] bg-[#F8FAFC] flex items-center justify-center text-[11.5px] text-[#64748B] cursor-pointer truncate">
-                            <span>{(v.image?.data || (typeof v.image === 'string' && v.image)) ? 'Replace Image' : 'Variant Image (opt)'}</span>
-                            <input
-                              type="file"
-                              accept="image/jpeg,image/png,image/webp,image/jpg"
-                              className="hidden"
-                              onChange={e => {
-                                const file = e.target.files?.[0];
-                                if (!file) return;
-                                if (!['image/jpeg', 'image/png', 'image/webp', 'image/jpg'].includes(file.type)) {
-                                  alert('Only JPG, JPEG, PNG, and WebP images are supported.');
-                                  return;
-                                }
-                                if (file.size > 2 * 1024 * 1024) {
-                                  alert('Variant image must be under 2MB to stay within database document limits.');
-                                  return;
-                                }
-                                const reader = new FileReader();
-                                reader.onloadend = () => {
-                                  const resultStr = String(reader.result || '');
-                                  const base64Data = resultStr.includes(',') ? resultStr.split(',')[1] : resultStr;
-                                  updateVariantRow(i, 'image', {
-                                    data: base64Data,
-                                    contentType: file.type || 'image/jpeg'
-                                  });
-                                };
-                                reader.readAsDataURL(file);
-                                e.target.value = '';
-                              }}
-                            />
-                          </label>
-                          {(v.image?.data || (typeof v.image === 'string' && v.image)) && (
-                            <div className="relative flex-shrink-0">
-                              <img
-                                src={
-                                  typeof v.image === 'string'
-                                    ? v.image
-                                    : v.image.data.startsWith('data:')
-                                      ? v.image.data
-                                      : `data:${v.image.contentType || 'image/jpeg'};base64,${v.image.data}`
-                                }
-                                alt={v.name}
-                                className="w-8 h-8 rounded border border-[#E2E8F0] object-contain bg-white"
-                              />
+                  {/* Variation Cards */}
+                  {(formData.attributes || []).length > 0 && (
+                    <div className="space-y-3">
+                      {formData.attributes.map((attr, attrIdx) => {
+                        const attrName = (attr.name || '').trim();
+                        const lowerName = attrName.toLowerCase();
+                        const isColour = lowerName === 'colour' || lowerName === 'color';
+                        const optionPlaceholder = isColour
+                          ? 'Option Name (e.g. Black)'
+                          : lowerName === 'size'
+                            ? 'Option Name (e.g. 1 KG, 5 KG)'
+                            : lowerName === 'thickness'
+                              ? 'Thickness value & unit (e.g. 1.5 mm)'
+                              : lowerName === 'weight'
+                                ? 'Weight value & unit (e.g. 500 g, 5 kg)'
+                                : lowerName === 'length'
+                                  ? 'Length value & unit (e.g. 10 m)'
+                                  : lowerName === 'packaging'
+                                    ? 'Packaging name (e.g. Bucket, Drum)'
+                                    : 'Option Name';
+
+                        return (
+                          <div key={attrIdx} className="p-4 bg-[#F8FAFC] rounded-lg border border-[#E2E8F0] space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2 flex-1">
+                                <span className="text-[13.5px] font-semibold text-[#1E293B]">
+                                  Variation {attrIdx + 1} – {attr.isCustom ? (attrName || 'Custom') : attrName}
+                                </span>
+                                {attr.isCustom && (
+                                  <input
+                                    type="text"
+                                    placeholder="Enter custom variation name"
+                                    value={attr.name || ''}
+                                    onChange={e => updateCustomAttributeName(attrIdx, e.target.value)}
+                                    className="h-[34px] px-3 bg-white text-[#1E293B] text-[13px] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D]"
+                                  />
+                                )}
+                              </div>
                               <button
                                 type="button"
-                                onClick={() => updateVariantRow(i, 'image', { data: '', contentType: '' })}
-                                className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-slate-900 hover:bg-red-600 text-white flex items-center justify-center text-[10px] cursor-pointer"
-                                title="Remove Variant Image"
+                                onClick={() => deleteAttributeGroup(attrIdx)}
+                                className="px-2.5 py-1 text-[12px] font-medium text-red-600 hover:bg-red-50 rounded-md border border-red-200 cursor-pointer"
                               >
-                                ×
+                                Delete Variation
                               </button>
                             </div>
-                          )}
-                        </div>
-                      </div>
+
+                            {/* Compact Option Chips + Add Row */}
+                            <div className="space-y-2.5">
+                              {(attr.options || []).some(o => (o.value || '').trim() !== '') && (
+                                <div className="flex flex-wrap gap-2">
+                                  {(attr.options || []).map((opt, optIdx) => {
+                                    const val = (opt.value || '').trim();
+                                    if (!val) return null;
+                                    return (
+                                      <span
+                                        key={optIdx}
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#E2E8F0] text-[12.5px] font-medium text-[#1E293B]"
+                                      >
+                                        {isColour && opt.colorHex && (
+                                          <span
+                                            className="w-3 h-3 rounded-full border border-[#CBD5E1] shrink-0"
+                                            style={{ backgroundColor: opt.colorHex }}
+                                          />
+                                        )}
+                                        <span>{val}</span>
+                                        <button
+                                          type="button"
+                                          onClick={() => removeAttributeOption(attrIdx, optIdx)}
+                                          className="ml-0.5 text-[#94A3B8] hover:text-red-600 font-bold cursor-pointer leading-none"
+                                          title="Remove option"
+                                        >
+                                          ×
+                                        </button>
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              )}
+
+                              <div className="flex flex-wrap items-center gap-2">
+                                <input
+                                  type="text"
+                                  placeholder={optionPlaceholder}
+                                  value={optionDrafts[attrIdx]?.value || ''}
+                                  onChange={e =>
+                                    setOptionDrafts(prev => ({
+                                      ...prev,
+                                      [attrIdx]: { ...(prev[attrIdx] || { colorHex: '#000000' }), value: e.target.value }
+                                    }))
+                                  }
+                                  onKeyDown={e => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      const draftVal = (optionDrafts[attrIdx]?.value || '').trim();
+                                      if (!draftVal) return;
+                                      const draftHex = optionDrafts[attrIdx]?.colorHex || '#000000';
+                                      setFormData(prev => {
+                                        const updated = [...(prev.attributes || [])];
+                                        const existingOpts = (updated[attrIdx]?.options || []).filter(o => (o.value || '').trim() !== '');
+                                        if (existingOpts.some(o => o.value.toLowerCase() === draftVal.toLowerCase())) {
+                                          return prev;
+                                        }
+                                        updated[attrIdx] = {
+                                          ...updated[attrIdx],
+                                          options: [...existingOpts, { value: draftVal, colorHex: draftHex }]
+                                        };
+                                        return { ...prev, attributes: updated };
+                                      });
+                                      setOptionDrafts(prev => ({ ...prev, [attrIdx]: { value: '', colorHex: '#000000' } }));
+                                    }
+                                  }}
+                                  className="flex-1 min-w-[180px] h-[34px] px-3 bg-white text-[#1E293B] text-[13px] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D]"
+                                />
+                                {isColour && (
+                                  <div className="flex items-center gap-1.5 h-[34px] px-2 bg-white rounded-md border border-[#E2E8F0]">
+                                    <input
+                                      type="color"
+                                      value={optionDrafts[attrIdx]?.colorHex || '#000000'}
+                                      onChange={e =>
+                                        setOptionDrafts(prev => ({
+                                          ...prev,
+                                          [attrIdx]: { ...(prev[attrIdx] || { value: '' }), colorHex: e.target.value }
+                                        }))
+                                      }
+                                      className="w-5 h-5 rounded border-0 cursor-pointer bg-transparent p-0"
+                                      title="Pick colour"
+                                    />
+                                    <span className="text-[11px] font-mono text-[#64748B]">
+                                      {optionDrafts[attrIdx]?.colorHex || '#000000'}
+                                    </span>
+                                  </div>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const draftVal = (optionDrafts[attrIdx]?.value || '').trim();
+                                    if (!draftVal) return;
+                                    const draftHex = optionDrafts[attrIdx]?.colorHex || '#000000';
+                                    setFormData(prev => {
+                                      const updated = [...(prev.attributes || [])];
+                                      const existingOpts = (updated[attrIdx]?.options || []).filter(o => (o.value || '').trim() !== '');
+                                      if (existingOpts.some(o => o.value.toLowerCase() === draftVal.toLowerCase())) {
+                                        return prev;
+                                      }
+                                      updated[attrIdx] = {
+                                        ...updated[attrIdx],
+                                        options: [...existingOpts, { value: draftVal, colorHex: draftHex }]
+                                      };
+                                      return { ...prev, attributes: updated };
+                                    });
+                                    setOptionDrafts(prev => ({ ...prev, [attrIdx]: { value: '', colorHex: '#000000' } }));
+                                  }}
+                                  className="px-3 h-[34px] rounded-md bg-[#B8862D] hover:bg-[#A07425] text-white text-[12.5px] font-semibold cursor-pointer"
+                                >
+                                  + Add
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
-                  ))}
+                  )}
+
+                  {/* Generate Product Combinations Button */}
+                  {(formData.attributes || []).length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[12.5px] text-[#64748B]">
+                        {(formData.variants || []).length > 0
+                          ? `${formData.variants.length} combination(s) ready`
+                          : 'Click Generate Product Combinations to create editable rows'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={generateVariations}
+                        className="px-4 py-2 rounded-md bg-[#1E293B] hover:bg-[#0F172A] text-white text-[13px] font-semibold cursor-pointer transition-colors"
+                      >
+                        Generate Product Combinations
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Combination Management Table */}
+                  {(formData.variants || []).length > 0 && (
+                    <div className="overflow-x-auto border border-[#E2E8F0] rounded-md bg-white">
+                      <table className="w-full text-left border-collapse text-[12.5px]">
+                        <thead>
+                          <tr className="bg-[#F1F5F9] border-b border-[#E2E8F0] text-[#475569] font-semibold">
+                            {(formData.attributes || [])
+                              .filter(a => (a.name || '').trim())
+                              .map((attr, idx) => (
+                                <th key={idx} className="px-3 py-2 whitespace-nowrap">{attr.name}</th>
+                              ))}
+                            {(!(formData.attributes || []).some(a => (a.name || '').trim())) && (
+                              <th className="px-3 py-2 whitespace-nowrap">Combination</th>
+                            )}
+                            <th className="px-3 py-2 whitespace-nowrap">Price (₹)</th>
+                            <th className="px-3 py-2 whitespace-nowrap">Original Price (₹)</th>
+                            <th className="px-3 py-2 whitespace-nowrap">Stock</th>
+                            <th className="px-3 py-2 whitespace-nowrap">SKU</th>
+                            <th className="px-3 py-2 whitespace-nowrap">Image</th>
+                            <th className="px-3 py-2 whitespace-nowrap">Status</th>
+                            <th className="px-3 py-2 whitespace-nowrap"></th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#E2E8F0]">
+                          {formData.variants.map((v, i) => {
+                            const activeAttrs = (formData.attributes || []).filter(a => (a.name || '').trim());
+                            return (
+                              <tr key={v._id || i} className="hover:bg-[#F8FAFC]">
+                                {activeAttrs.length > 0 ? (
+                                  activeAttrs.map((attr, aIdx) => {
+                                    const matchedAttr = (v.attributes || []).find(
+                                      va => (va.name || '').toLowerCase() === attr.name.trim().toLowerCase()
+                                    );
+                                    return (
+                                      <td key={aIdx} className="px-3 py-2 font-medium text-[#1E293B] whitespace-nowrap">
+                                        {matchedAttr?.value || '-'}
+                                      </td>
+                                    );
+                                  })
+                                ) : (
+                                  <td className="px-3 py-2 font-medium text-[#1E293B] whitespace-nowrap">{v.name}</td>
+                                )}
+                                <td className="px-2 py-1.5">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={v.price ?? ''}
+                                    onChange={e => updateCombinationRow(i, 'price', e.target.value)}
+                                    className="w-24 h-[30px] px-2 bg-white border border-[#E2E8F0] rounded text-[12.5px] text-[#1E293B] focus:outline-none focus:border-[#B8862D]"
+                                  />
+                                </td>
+                                <td className="px-2 py-1.5">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={v.originalPrice ?? ''}
+                                    onChange={e => updateCombinationRow(i, 'originalPrice', e.target.value)}
+                                    className="w-24 h-[30px] px-2 bg-white border border-[#E2E8F0] rounded text-[12.5px] text-[#1E293B] focus:outline-none focus:border-[#B8862D]"
+                                  />
+                                </td>
+                                <td className="px-2 py-1.5">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    value={v.stock ?? ''}
+                                    onChange={e => updateCombinationRow(i, 'stock', e.target.value)}
+                                    className="w-20 h-[30px] px-2 bg-white border border-[#E2E8F0] rounded text-[12.5px] text-[#1E293B] focus:outline-none focus:border-[#B8862D]"
+                                  />
+                                </td>
+                                <td className="px-2 py-1.5">
+                                  <input
+                                    type="text"
+                                    value={v.sku || ''}
+                                    onChange={e => updateCombinationRow(i, 'sku', e.target.value)}
+                                    className="w-28 h-[30px] px-2 bg-white border border-[#E2E8F0] rounded text-[12.5px] text-[#1E293B] focus:outline-none focus:border-[#B8862D]"
+                                  />
+                                </td>
+                                <td className="px-2 py-1.5">
+                                  <div className="flex items-center gap-1.5">
+                                    <label className="px-2 py-1 rounded border border-dashed border-[#CBD5E1] hover:border-[#B8862D] bg-[#F8FAFC] text-[11px] text-[#64748B] cursor-pointer whitespace-nowrap">
+                                      <span>{(v.image?.data || (typeof v.image === 'string' && v.image)) ? 'Change' : 'Upload'}</span>
+                                      <input
+                                        type="file"
+                                        accept="image/jpeg,image/png,image/webp,image/jpg"
+                                        className="hidden"
+                                        onChange={e => {
+                                          const file = e.target.files?.[0];
+                                          if (!file) return;
+                                          if (!['image/jpeg', 'image/png', 'image/webp', 'image/jpg'].includes(file.type)) {
+                                            alert('Only JPG, JPEG, PNG, and WebP images are supported.');
+                                            return;
+                                          }
+                                          if (file.size > 2 * 1024 * 1024) {
+                                            alert('Variant image must be under 2MB.');
+                                            return;
+                                          }
+                                          const reader = new FileReader();
+                                          reader.onloadend = () => {
+                                            const resultStr = String(reader.result || '');
+                                            const base64Data = resultStr.includes(',') ? resultStr.split(',')[1] : resultStr;
+                                            updateCombinationRow(i, 'image', {
+                                              data: base64Data,
+                                              contentType: file.type || 'image/jpeg'
+                                            });
+                                          };
+                                          reader.readAsDataURL(file);
+                                          e.target.value = '';
+                                        }}
+                                      />
+                                    </label>
+                                    {(v.image?.data || (typeof v.image === 'string' && v.image)) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => updateCombinationRow(i, 'image', { data: '', contentType: '' })}
+                                        className="text-[11px] text-red-600 hover:underline cursor-pointer"
+                                        title="Remove Image"
+                                      >
+                                        Clear
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="px-2 py-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCombinationRow(i, 'isActive', v.isActive === false)}
+                                    className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${v.isActive !== false
+                                      ? 'bg-emerald-100 text-emerald-700'
+                                      : 'bg-slate-200 text-slate-600'
+                                      }`}
+                                  >
+                                    {v.isActive !== false ? 'Active' : 'Inactive'}
+                                  </button>
+                                </td>
+                                <td className="px-2 py-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => removeCombinationRow(i)}
+                                    className="text-red-500 hover:text-red-700 cursor-pointer"
+                                    title="Remove combination"
+                                  >
+                                    <X className="w-4 h-4" />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
 
                 {/* Product Image Upload */}

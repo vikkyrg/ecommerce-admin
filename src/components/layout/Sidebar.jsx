@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -21,6 +21,85 @@ export default function Sidebar({ mobileOpen = false, onClose }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [unreadOrdersCount, setUnreadOrdersCount] = useState(0);
+  const [newOrderToast, setNewOrderToast] = useState(null);
+  const prevUnreadRef = useRef(0);
+  const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+
+  const getAdminToken = () =>
+    localStorage.getItem('ns_stone_admin_token') ||
+    localStorage.getItem('adminToken') ||
+    localStorage.getItem('token') ||
+    '';
+
+  const markOrdersRead = async () => {
+    setUnreadOrdersCount(0);
+    prevUnreadRef.current = 0;
+    try {
+      const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ns_admin_orders_unread') : null;
+      channel?.postMessage({ unreadCount: 0 });
+      channel?.close();
+    } catch {}
+    try {
+      const token = getAdminToken();
+      if (!token) return;
+      await fetch(`${API_BASE}/api/orders/mark-read`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (location.pathname === '/orders' && unreadOrdersCount > 0) {
+      markOrdersRead();
+    }
+  }, [location.pathname, unreadOrdersCount]);
+
+  useEffect(() => {
+    let active = true;
+    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ns_admin_orders_unread') : null;
+    if (channel) {
+      channel.onmessage = e => {
+        if (!active) return;
+        if (typeof e.data?.unreadCount === 'number') {
+          setUnreadOrdersCount(e.data.unreadCount);
+          prevUnreadRef.current = e.data.unreadCount;
+        }
+      };
+    }
+
+    const fetchUnread = async () => {
+      try {
+        const token = getAdminToken();
+        if (!token) return;
+        const res = await fetch(`${API_BASE}/api/orders/unread-count`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!active) return;
+        const count = Number(data?.unreadCount || 0);
+        if (count > prevUnreadRef.current && data?.latestOrder) {
+          setNewOrderToast(data.latestOrder);
+          setTimeout(() => {
+            if (active) setNewOrderToast(null);
+          }, 6000);
+        }
+        prevUnreadRef.current = count;
+        setUnreadOrdersCount(count);
+        channel?.postMessage({ unreadCount: count });
+      } catch {}
+    };
+
+    fetchUnread();
+    const interval = setInterval(fetchUnread, 10000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+      channel?.close();
+    };
+  }, [API_BASE]);
 
   const handleLogout = () => {
     logout();
@@ -124,18 +203,29 @@ export default function Sidebar({ mobileOpen = false, onClose }) {
                         key={item.path}
                         to={item.path}
                         onClick={() => {
+                          if (item.path === '/orders') markOrdersRead();
                           if (onClose) onClose();
                         }}
-                        className={`min-h-[44px] flex items-center gap-3 px-3 rounded-md text-[14.5px] font-medium transition-colors ${isActive
+                        className={`min-h-[44px] flex items-center justify-between gap-3 px-3 rounded-md text-[14.5px] font-medium transition-colors ${isActive
                           ? 'bg-[#F8F3E9] text-[#0F172A] border-l-[3px] border-[#B8862D] rounded-l-none font-semibold'
                           : 'text-[#64748B] hover:text-[#1E293B] hover:bg-[#F8FAFC]'
                           }`}
                       >
-                        <Icon
-                          className={`w-[18px] h-[18px] flex-shrink-0 ${isActive ? 'text-[#B8862D]' : 'text-[#64748B]'
-                            }`}
-                        />
-                        <span className="truncate">{item.name}</span>
+                        <span className="flex items-center gap-3 min-w-0">
+                          <Icon
+                            className={`w-[18px] h-[18px] flex-shrink-0 ${isActive ? 'text-[#B8862D]' : 'text-[#64748B]'
+                              }`}
+                          />
+                          <span className="truncate">{item.name}</span>
+                        </span>
+                        {item.path === '/orders' && unreadOrdersCount > 0 && (
+                          <span
+                            className="inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold leading-none shrink-0"
+                            aria-label={`${unreadOrdersCount} unread orders`}
+                          >
+                            {unreadOrdersCount}
+                          </span>
+                        )}
                       </NavLink>
                     );
                   })}
@@ -192,6 +282,23 @@ export default function Sidebar({ mobileOpen = false, onClose }) {
           </div>
         </div>
       </aside>
+
+      {newOrderToast && (
+        <div
+          onClick={() => {
+            setNewOrderToast(null);
+            markOrdersRead();
+            navigate('/orders');
+          }}
+          className="fixed bottom-5 right-5 z-50 max-w-xs bg-white border border-[#E2E8F0] border-l-4 border-l-red-600 rounded-lg shadow-xl p-3.5 cursor-pointer hover:bg-[#F8FAFC] transition-colors"
+          role="status"
+        >
+          <p className="text-[13px] font-bold text-[#0F172A]">New Order Received!</p>
+          <p className="text-[12px] text-[#475569] mt-0.5">
+            Order #{newOrderToast.orderId} • {newOrderToast.customerName}
+          </p>
+        </div>
+      )}
     </>
   );
 }
