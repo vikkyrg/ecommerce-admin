@@ -72,6 +72,9 @@ export const updateAdminProductPrice = (id, pricingData) =>
 export const updateAdminProductStock = (id, stock) =>
   api.patch(`/products/${encodeURIComponent(id)}/stock`, { stock }).then(responseData);
 
+export const bulkUpdateAdminProductsPricingStock = items =>
+  api.patch('/products/bulk-pricing-stock', { items }).then(responseData);
+
 export const updateAdminProductDescription = (id, descriptionData) =>
   api.patch(`/products/${encodeURIComponent(id)}/description`, descriptionData).then(responseData);
 

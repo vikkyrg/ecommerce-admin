@@ -9,7 +9,8 @@ import {
   AlertCircle,
   X,
   ChevronDown,
-  CheckCircle2
+  CheckCircle2,
+  Upload
 } from 'lucide-react';
 import Topbar from '../components/layout/Topbar';
 import {
@@ -35,8 +36,11 @@ export default function CategoryManagement() {
     name: '',
     slug: '',
     description: '',
+    image: '',
     isActive: true
   });
+  const [imageMeta, setImageMeta] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [deleteId, setDeleteId] = useState(null);
 
@@ -68,8 +72,11 @@ export default function CategoryManagement() {
       name: '',
       slug: '',
       description: '',
+      image: '',
       isActive: true
     });
+    setImageMeta(null);
+    setIsDragging(false);
     setShowModal(true);
   };
 
@@ -79,9 +86,45 @@ export default function CategoryManagement() {
       name: cat.name,
       slug: cat.slug,
       description: cat.description || '',
+      image: cat.image || '',
       isActive: cat.isActive !== false
     });
+    setImageMeta(null);
+    setIsDragging(false);
     setShowModal(true);
+  };
+
+  const formatFileSize = bytes => {
+    if (!bytes && bytes !== 0) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
+
+  const handleCategoryImageFile = file => {
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/jpg'].includes(file.type)) {
+      setError('Only PNG, JPG, JPEG, and WEBP images are supported.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Category image must be 5 MB or less.');
+      return;
+    }
+    setError('');
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setFormData(prev => ({ ...prev, image: reader.result }));
+        setImageMeta({ name: file.name, size: file.size });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemoveCategoryImage = () => {
+    setFormData(prev => ({ ...prev, image: '' }));
+    setImageMeta(null);
   };
 
   const handleSubmit = async e => {
@@ -350,6 +393,103 @@ export default function CategoryManagement() {
                     placeholder="Brief summary of items in this category..."
                     className="w-full p-3 bg-white text-[#1E293B] text-[14px] placeholder-[#94A3B8] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D] focus:ring-1 focus:ring-[#B8862D]"
                   />
+                </div>
+
+                {/* Category Image Upload Section */}
+                <div>
+                  <label className="block text-[13px] font-medium text-[#1E293B] mb-1.5">
+                    Category Image
+                  </label>
+                  <div
+                    onDragOver={e => {
+                      e.preventDefault();
+                      setIsDragging(true);
+                    }}
+                    onDragLeave={e => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                    }}
+                    onDrop={e => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                      const file = e.dataTransfer.files?.[0];
+                      if (file) handleCategoryImageFile(file);
+                    }}
+                    className={`rounded-lg border-2 border-dashed transition-colors ${
+                      isDragging
+                        ? 'border-[#B8862D] bg-[#B8862D]/5'
+                        : 'border-[#CBD5E1] bg-[#F8FAFC]'
+                    } p-4`}
+                  >
+                    {formData.image ? (
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={formData.image}
+                            alt="Category preview"
+                            className="w-16 h-16 rounded-md object-cover bg-white border border-[#E2E8F0] shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-medium text-[#1E293B] truncate">
+                              {imageMeta ? imageMeta.name : 'Current category image'}
+                            </p>
+                            {imageMeta && (
+                              <p className="text-[12px] text-[#64748B]">
+                                {formatFileSize(imageMeta.size)}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <label className="px-3 py-1.5 rounded-md bg-white border border-[#E2E8F0] hover:border-[#B8862D] text-[12px] font-medium text-[#1E293B] cursor-pointer transition-colors">
+                            Replace Image
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/jpg,image/webp"
+                              className="hidden"
+                              onChange={e => {
+                                const file = e.target.files?.[0];
+                                if (file) handleCategoryImageFile(file);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={handleRemoveCategoryImage}
+                            className="px-3 py-1.5 rounded-md bg-white border border-red-200 text-red-600 hover:bg-red-50 text-[12px] font-medium cursor-pointer transition-colors"
+                          >
+                            Remove Image
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center justify-center py-5 text-center">
+                        <div className="w-11 h-11 rounded-full bg-white border border-[#E2E8F0] flex items-center justify-center mb-3 shadow-xs">
+                          <Upload className="w-5 h-5 text-[#64748B]" />
+                        </div>
+                        <p className="text-[14px] font-semibold text-[#1E293B]">
+                          Upload Category Image
+                        </p>
+                        <p className="text-[12px] text-[#64748B] mt-1 mb-3">
+                          Drag and drop or browse files (PNG, JPG, JPEG, WEBP)
+                        </p>
+                        <label className="inline-flex items-center justify-center px-4 py-2 rounded-md bg-white border border-[#E2E8F0] hover:border-[#B8862D] text-[13px] font-medium text-[#1E293B] cursor-pointer shadow-xs transition-colors">
+                          Browse Image
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/jpg,image/webp"
+                            className="hidden"
+                            onChange={e => {
+                              const file = e.target.files?.[0];
+                              if (file) handleCategoryImageFile(file);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex items-center gap-2 pt-1">

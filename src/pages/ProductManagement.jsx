@@ -10,9 +10,11 @@ import {
   CheckCircle2,
   X,
   AlertCircle,
-  ChevronDown
+  ChevronDown,
+  IndianRupee
 } from 'lucide-react';
 import Topbar from '../components/layout/Topbar';
+import BulkPriceStockManager from '../components/products/BulkPriceStockManager';
 import {
   fetchAdminProducts,
   fetchAdminCategories,
@@ -80,6 +82,7 @@ export default function ProductManagement() {
     };
   }, [showVariationTypeMenu]);
   const [selectedStockStatus, setSelectedStockStatus] = useState('All');
+  const [viewMode, setViewMode] = useState('catalog'); // 'catalog' | 'bulkPriceStock'
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
   const [loading, setLoading] = useState(true);
@@ -116,7 +119,7 @@ export default function ProductManagement() {
     discountPrice: '',
     discountPercentage: '',
     mrp: '',
-    stock: '',
+    stock: '50',
     size: '',
     weight: '',
     unit: '',
@@ -597,6 +600,22 @@ export default function ProductManagement() {
         setSubmitting(false);
         return;
       }
+      for (let i = 0; i < (formData.variants || []).length; i++) {
+        const v = formData.variants[i];
+        const vPrice = v.price !== '' && v.price != null ? Number(v.price) : null;
+        const vOrig = v.originalPrice !== '' && v.originalPrice != null ? Number(v.originalPrice) : null;
+        if (vPrice !== null && vPrice < 0) {
+          setError(`Combination "${v.name || i + 1}" Selling Price cannot be negative.`);
+          setSubmitting(false);
+          return;
+        }
+        if (vOrig !== null && vPrice !== null && vOrig < vPrice) {
+          setError(`Combination "${v.name || i + 1}" Original Price cannot be lower than Selling Price.`);
+          setSubmitting(false);
+          return;
+        }
+      }
+
       if (formData.discountPrice !== '' && formData.discountPrice !== null && formData.discountPrice !== undefined) {
         if (!Number.isFinite(Number(formData.discountPrice)) || Number(formData.discountPrice) < 0) {
           setError('Discount Price must be a valid non-negative number.');
@@ -921,13 +940,32 @@ export default function ProductManagement() {
             </div>
           </div>
 
-          <button
-            onClick={openAddModal}
-            className="h-[40px] px-4 bg-[#B8862D] hover:bg-[#9c7126] text-white text-[13.5px] font-semibold rounded-md transition-colors inline-flex items-center justify-center gap-2 flex-shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4 text-white" />
-            <span>Add Product</span>
-          </button>
+          <div className="flex items-center gap-2.5 flex-shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                setViewMode(prev => (prev === 'bulkPriceStock' ? 'catalog' : 'bulkPriceStock'))
+              }
+              className={`h-[40px] px-4 text-[13.5px] font-semibold rounded-md transition-colors inline-flex items-center justify-center gap-2 cursor-pointer border ${
+                viewMode === 'bulkPriceStock'
+                  ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                  : 'bg-white hover:bg-slate-50 text-[#0F172A] border-[#CBD5E1]'
+              }`}
+            >
+              <IndianRupee className="w-4 h-4" />
+              <span>
+                {viewMode === 'bulkPriceStock' ? 'Back to Products' : 'Manage Prices & Stock'}
+              </span>
+            </button>
+
+            <button
+              onClick={openAddModal}
+              className="h-[40px] px-4 bg-[#B8862D] hover:bg-[#9c7126] text-white text-[13.5px] font-semibold rounded-md transition-colors inline-flex items-center justify-center gap-2 flex-shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4 text-white" />
+              <span>Add Product</span>
+            </button>
+          </div>
         </div>
 
         {/* Alerts */}
@@ -952,8 +990,20 @@ export default function ProductManagement() {
           </div>
         )}
 
-        {/* Products Table */}
-        {loading ? (
+        {/* Bulk Price & Stock Manager or Standard Products Table */}
+        {viewMode === 'bulkPriceStock' ? (
+          <BulkPriceStockManager
+            products={products}
+            onProductsUpdated={updatedList => {
+              const updatedMap = new Map(
+                updatedList.map(item => [String(item._id || item.id), item])
+              );
+              setProducts(prev =>
+                prev.map(p => updatedMap.get(String(p._id || p.id)) || p)
+              );
+            }}
+          />
+        ) : loading ? (
           <div className="space-y-2">
             {[1, 2, 3, 4, 5].map(n => (
               <div key={n} className="h-16 bg-white rounded-lg border border-[#E2E8F0] animate-pulse" />
@@ -1878,8 +1928,9 @@ export default function ProductManagement() {
                             {(!(formData.attributes || []).some(a => (a.name || '').trim())) && (
                               <th className="px-3 py-2 whitespace-nowrap">Combination</th>
                             )}
-                            <th className="px-3 py-2 whitespace-nowrap">Price (₹)</th>
+                            <th className="px-3 py-2 whitespace-nowrap">Selling Price (₹)</th>
                             <th className="px-3 py-2 whitespace-nowrap">Original Price (₹)</th>
+                            <th className="px-3 py-2 whitespace-nowrap">Discount %</th>
                             <th className="px-3 py-2 whitespace-nowrap">Stock</th>
                             <th className="px-3 py-2 whitespace-nowrap">SKU</th>
                             <th className="px-3 py-2 whitespace-nowrap">Image</th>
@@ -1925,6 +1976,17 @@ export default function ProductManagement() {
                                     onChange={e => updateCombinationRow(i, 'originalPrice', e.target.value)}
                                     className="w-24 h-[30px] px-2 bg-white border border-[#E2E8F0] rounded text-[12.5px] text-[#1E293B] focus:outline-none focus:border-[#B8862D]"
                                   />
+                                </td>
+                                <td className="px-3 py-1.5 whitespace-nowrap">
+                                  {(() => {
+                                    const sp = Number(v.price);
+                                    const op = Number(v.originalPrice);
+                                    if (Number.isFinite(sp) && Number.isFinite(op) && op > sp && op > 0) {
+                                      const pct = Math.round(((op - sp) / op) * 100);
+                                      return <span className="inline-block px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[11.5px]">{pct}% OFF</span>;
+                                    }
+                                    return <span className="text-[#94A3B8] text-[12px]">—</span>;
+                                  })()}
                                 </td>
                                 <td className="px-2 py-1.5">
                                   <input

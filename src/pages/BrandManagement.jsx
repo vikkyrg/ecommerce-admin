@@ -9,7 +9,8 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
-  ChevronDown
+  ChevronDown,
+  Upload
 } from 'lucide-react';
 import Topbar from '../components/layout/Topbar';
 import {
@@ -64,7 +65,15 @@ export default function BrandManagement() {
     loadData();
   }, []);
 
+  const [brandImageFile, setBrandImageFile] = useState(null);
+  const [brandImagePreview, setBrandImagePreview] = useState('');
+  const [removeBrandImage, setRemoveBrandImage] = useState(false);
+  const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+
   const openAddModal = () => {
+    setBrandImageFile(null);
+    setBrandImagePreview('');
+    setRemoveBrandImage(false);
     setEditingBrand(null);
     setFormData({
       name: '',
@@ -77,6 +86,11 @@ export default function BrandManagement() {
   };
 
   const openEditModal = b => {
+    setBrandImageFile(null);
+    setRemoveBrandImage(false);
+    setBrandImagePreview(
+      b.logo ? (b.logo.startsWith('http') || b.logo.startsWith('data:') ? b.logo : `${API_BASE}${b.logo}`) : ''
+    );
     setEditingBrand(b);
     setFormData({
       name: b.name,
@@ -106,16 +120,49 @@ export default function BrandManagement() {
     setError('');
 
     try {
+      const token = localStorage.getItem('ns_stone_admin_token') || '';
+      let savedBrand;
+      let savedId;
+
       if (editingBrand) {
         const id = editingBrand._id || editingBrand.id || editingBrand.slug;
-        const updated = await updateAdminBrand(id, formData);
+        savedBrand = await updateAdminBrand(id, formData);
+        savedId = savedBrand._id || id;
+      } else {
+        savedBrand = await createAdminBrand(formData);
+        savedId = savedBrand._id || savedBrand.id;
+      }
+
+      if (brandImageFile && savedId) {
+        const fd = new FormData();
+        fd.append('image', brandImageFile);
+        const imgRes = await fetch(`${API_BASE}/api/brands/${savedId}/image`, {
+          method: 'POST',
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          body: fd
+        });
+        if (!imgRes.ok) {
+          const errData = await imgRes.json().catch(() => ({}));
+          throw new Error(errData.message || 'Failed to upload brand image');
+        }
+        const imgData = await imgRes.json();
+        savedBrand = { ...savedBrand, logo: imgData.logo };
+      } else if (removeBrandImage && editingBrand && savedId) {
+        await fetch(`${API_BASE}/api/brands/${savedId}/image`, {
+          method: 'DELETE',
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
+        savedBrand = { ...savedBrand, logo: '' };
+      }
+
+      if (editingBrand) {
+        const id = editingBrand._id || editingBrand.id || editingBrand.slug;
         setBrands(prev =>
-          prev.map(b => ((b._id || b.id || b.slug) === id ? { ...b, ...updated } : b))
+          prev.map(b => ((b._id || b.id || b.slug) === id ? { ...b, ...savedBrand } : b))
         );
         setSuccess(`Brand '${formData.name}' updated successfully.`);
       } else {
-        const created = await createAdminBrand(formData);
-        setBrands(prev => [created, ...prev]);
+        setBrands(prev => [savedBrand, ...prev]);
         setSuccess(`Brand '${formData.name}' created successfully.`);
       }
       setShowModal(false);
@@ -352,6 +399,93 @@ export default function BrandManagement() {
                   placeholder="Brand details, specialty products, and warranty information..."
                   className="w-full p-3 bg-white text-[#1E293B] text-[14px] placeholder-[#94A3B8] border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#B8862D] focus:ring-1 focus:ring-[#B8862D]"
                 />
+              </div>
+
+              {/* Brand Image / Logo Upload */}
+              <div>
+                <label className="block text-[13px] font-medium text-[#1E293B] mb-1.5">
+                  Brand Image / Logo
+                </label>
+                <div className="p-3.5 bg-[#F8FAFC] border border-dashed border-[#CBD5E1] rounded-md space-y-3">
+                  {brandImagePreview ? (
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={brandImagePreview}
+                          alt="Brand preview"
+                          className="w-14 h-14 rounded-md object-contain bg-white border border-[#E2E8F0] p-1 shrink-0"
+                        />
+                        <span className="text-[12.5px] text-[#475569] truncate">
+                          {brandImageFile ? brandImageFile.name : 'Current brand logo'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <label className="px-2.5 py-1.5 rounded bg-white border border-[#E2E8F0] hover:border-[#B8862D] text-[12px] font-medium text-[#1E293B] cursor-pointer">
+                          Replace
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,image/jpg"
+                            className="hidden"
+                            onChange={e => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              if (!['image/jpeg', 'image/png', 'image/webp', 'image/jpg'].includes(file.type)) {
+                                setError('Only JPG, JPEG, PNG, and WebP images are supported.');
+                                return;
+                              }
+                              if (file.size > 5 * 1024 * 1024) {
+                                setError('Brand image must be 5 MB or less.');
+                                return;
+                              }
+                              setError('');
+                              setBrandImageFile(file);
+                              setRemoveBrandImage(false);
+                              setBrandImagePreview(URL.createObjectURL(file));
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBrandImageFile(null);
+                            setBrandImagePreview('');
+                            setRemoveBrandImage(true);
+                          }}
+                          className="px-2.5 py-1.5 rounded bg-white border border-red-200 text-red-600 hover:bg-red-50 text-[12px] font-medium cursor-pointer"
+                        >
+                          Remove Image
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <label className="flex flex-col items-center justify-center py-3 cursor-pointer text-center">
+                      <Upload className="w-5 h-5 text-[#64748B] mb-1.5" />
+                      <span className="text-[13px] font-medium text-[#1E293B]">Click to upload brand image / logo</span>
+                      <span className="text-[11.5px] text-[#64748B] mt-0.5">JPG, JPEG, PNG, WebP (max 5 MB)</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/jpg"
+                        className="hidden"
+                        onChange={e => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          if (!['image/jpeg', 'image/png', 'image/webp', 'image/jpg'].includes(file.type)) {
+                            setError('Only JPG, JPEG, PNG, and WebP images are supported.');
+                            return;
+                          }
+                          if (file.size > 5 * 1024 * 1024) {
+                            setError('Brand image must be 5 MB or less.');
+                            return;
+                          }
+                          setError('');
+                          setBrandImageFile(file);
+                          setRemoveBrandImage(false);
+                          setBrandImagePreview(URL.createObjectURL(file));
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
               </div>
 
               {/* Assign Categories */}
