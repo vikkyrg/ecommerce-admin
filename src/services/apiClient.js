@@ -31,6 +31,9 @@ export const ADMIN_UNAUTHORIZED_EVENT = 'ns-stone-admin-unauthorized';
 export const resolveImageUrl = imageUrl => {
   if (typeof imageUrl !== 'string') return imageUrl;
   if (imageUrl.startsWith('/api/images/')) return `${API_ORIGIN}${imageUrl}`;
+  if (imageUrl.startsWith('/api/categories/') && imageUrl.endsWith('/image')) {
+    return `${API_ORIGIN}${imageUrl}`;
+  }
 
   if (/^https?:\/\//i.test(imageUrl)) {
     try {
