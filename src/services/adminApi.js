@@ -57,8 +57,11 @@ export const deleteAdminBrand = id =>
 
 export const fetchAdminProducts = (params = {}) =>
   api.get('/products', {
-    params: { activeOnly: false, limit: 300, ...params }
+    params: { activeOnly: false, limit: 300, fields: 'admin', ...params }
   }).then(responseData);
+
+export const fetchAdminProductById = id =>
+  api.get(`/products/admin/${encodeURIComponent(id)}`).then(responseData);
 
 export const createAdminProduct = productData =>
   api.post('/products', productData).then(responseData);

@@ -17,6 +17,7 @@ import Topbar from '../components/layout/Topbar';
 import BulkPriceStockManager from '../components/products/BulkPriceStockManager';
 import {
   fetchAdminProducts,
+  fetchAdminProductById,
   fetchAdminCategories,
   fetchAdminBrands,
   createAdminProduct,
@@ -88,6 +89,7 @@ export default function ProductManagement() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [failedResources, setFailedResources] = useState([]);
 
   // Product Form Modal State
   const [showModal, setShowModal] = useState(false);
@@ -141,31 +143,70 @@ export default function ProductManagement() {
   const [editingStockId, setEditingStockId] = useState('');
   const [stockDraft, setStockDraft] = useState('');
   const [savingStockId, setSavingStockId] = useState('');
+  const [loadingProductId, setLoadingProductId] = useState('');
 
   const [searchParams] = useSearchParams();
 
-  const loadData = async () => {
+  const loadData = async (retryFailedOnly = false) => {
+    const requests = [
+      { key: 'products', label: 'Products', load: fetchAdminProducts },
+      { key: 'categories', label: 'Categories', load: fetchAdminCategories },
+      { key: 'brands', label: 'Brands', load: fetchAdminBrands }
+    ];
+    const pendingRequests = retryFailedOnly
+      ? requests.filter(request => failedResources.includes(request.key))
+      : requests;
+    if (pendingRequests.length === 0) return;
+
     try {
       setLoading(true);
       setError('');
-      const [prodsData, catsData, brandsData] = await Promise.all([
-        fetchAdminProducts(),
-        fetchAdminCategories(),
-        fetchAdminBrands()
-      ]);
-      setProducts(Array.isArray(prodsData?.products) ? prodsData.products : []);
-      const catsList = Array.isArray(catsData) ? catsData : [];
-      setCategories(catsList);
-      const brandsList = Array.isArray(brandsData) ? brandsData : [];
-      setBrands(brandsList);
+      const results = await Promise.allSettled(
+        pendingRequests.map(request => request.load())
+      );
+      const failures = [];
 
-      if (catsList.length > 0 && !formData.category) {
-        setFormData(prev => ({
-          ...prev,
-          category: catsList[0].slug || catsList[0].name
-        }));
-      }
+      results.forEach((result, index) => {
+        const request = pendingRequests[index];
+        if (result.status === 'rejected') {
+          failures.push({
+            key: request.key,
+            message: `${request.label}: ${result.reason?.message || 'Failed to load.'}`
+          });
+          return;
+        }
+
+        if (request.key === 'products') {
+          if (Array.isArray(result.value?.products)) {
+            setProducts(result.value.products);
+          } else {
+            failures.push({ key: request.key, message: 'Products: Invalid API response.' });
+          }
+        } else if (request.key === 'categories') {
+          if (Array.isArray(result.value)) {
+            setCategories(result.value);
+            if (result.value.length > 0 && !formData.category) {
+              setFormData(prev => ({
+                ...prev,
+                category: result.value[0].slug || result.value[0].name
+              }));
+            }
+          } else {
+            failures.push({ key: request.key, message: 'Categories: Invalid API response.' });
+          }
+        } else if (request.key === 'brands') {
+          if (Array.isArray(result.value)) {
+            setBrands(result.value);
+          } else {
+            failures.push({ key: request.key, message: 'Brands: Invalid API response.' });
+          }
+        }
+      });
+
+      setFailedResources(failures.map(failure => failure.key));
+      setError(failures.map(failure => failure.message).join(' '));
     } catch (err) {
+      setFailedResources(pendingRequests.map(request => request.key));
       setError(err.message || 'Failed to load catalog data');
     } finally {
       setLoading(false);
@@ -190,7 +231,22 @@ export default function ProductManagement() {
     setShowModal(true);
   };
 
-  const openEditModal = prod => {
+  const openEditModal = async productSummary => {
+    const productId = String(productSummary._id || productSummary.id || productSummary.sku);
+    if (loadingProductId === productId) return;
+    setLoadingProductId(productId);
+    setError('');
+
+    let prod;
+    try {
+      prod = await fetchAdminProductById(productId);
+    } catch (err) {
+      setError(err.message || 'Failed to load product details.');
+      setLoadingProductId('');
+      return;
+    }
+
+    setLoadingProductId('');
     setEditingProduct(prod);
     const regularPrice = prod.originalPrice ?? (prod.price != null && prod.price !== '' ? prod.price : '');
     const savedDiscountPrice = prod.discountPrice ?? prod.offerPrice;
@@ -732,11 +788,11 @@ export default function ProductManagement() {
       if (editingProduct) {
         const id = editingProduct._id || editingProduct.id || editingProduct.sku;
         await updateAdminProduct(id, payload);
-        const productsData = await fetchAdminProducts();
+        const [productsData, persistedProduct] = await Promise.all([
+          fetchAdminProducts(),
+          fetchAdminProductById(id)
+        ]);
         const persistedProducts = Array.isArray(productsData?.products) ? productsData.products : [];
-        const persistedProduct = persistedProducts.find(product =>
-          String(product._id || product.id || product.sku) === String(id)
-        );
         if (!persistedProduct) {
           throw new Error('The updated product was not returned by the product API. Refresh and check the product before proceeding.');
         }
@@ -745,11 +801,11 @@ export default function ProductManagement() {
         setSuccess(`Product '${formData.name}' updated.`);
       } else {
         const created = await createAdminProduct(payload);
-        const productsData = await fetchAdminProducts();
+        const [productsData, persistedProduct] = await Promise.all([
+          fetchAdminProducts(),
+          fetchAdminProductById(created._id || created.id || created.sku)
+        ]);
         const persistedProducts = Array.isArray(productsData?.products) ? productsData.products : [];
-        const persistedProduct = persistedProducts.find(product =>
-          String(product._id || product.id || product.sku) === String(created._id || created.id || created.sku)
-        );
         if (!persistedProduct) {
           throw new Error('The created product was not returned by the product API. Refresh and check the product before proceeding.');
         }
@@ -976,7 +1032,7 @@ export default function ProductManagement() {
               <span>{error}</span>
             </div>
             <button
-              onClick={loadData}
+              onClick={() => loadData(true)}
               className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-[12px] font-semibold transition cursor-pointer flex-shrink-0"
             >
               Retry
@@ -1008,6 +1064,14 @@ export default function ProductManagement() {
             {[1, 2, 3, 4, 5].map(n => (
               <div key={n} className="h-16 bg-white rounded-lg border border-[#E2E8F0] animate-pulse" />
             ))}
+          </div>
+        ) : failedResources.includes('products') && products.length === 0 ? (
+          <div className="p-14 text-center bg-white rounded-lg border border-[#E2E8F0]">
+            <AlertCircle className="w-12 h-12 text-red-400 mx-auto mb-3" />
+            <h3 className="text-[18px] font-[650] text-[#1E293B]">Products Could Not Be Loaded</h3>
+            <p className="text-[14px] text-[#64748B] mt-1">
+              Retry the failed request to load the product catalog.
+            </p>
           </div>
         ) : filteredProducts.length === 0 ? (
           <div className="p-14 text-center bg-white rounded-lg border border-[#E2E8F0]">
@@ -1161,6 +1225,7 @@ export default function ProductManagement() {
                         <div className="flex items-center justify-end gap-1">
                           <button
                             onClick={() => openEditModal(p)}
+                            disabled={loadingProductId === String(p._id || p.id || p.sku)}
                             className="inline-flex h-10 w-10 items-center justify-center rounded text-[#64748B] transition-colors hover:bg-[#F8FAFC] hover:text-[#1E293B]"
                             title="Edit Product"
                             aria-label={`Edit ${p.name}`}
