@@ -22,7 +22,7 @@ import {
   Check,
   Ban
 } from 'lucide-react';
-import { fetchAdminOrders, updateAdminOrderStatus } from '../services/adminApi';
+import { fetchAdminOrders, updateAdminOrderStatus, resolveImageUrl } from '../services/adminApi';
 
 const STATUS_OPTIONS = [
   'All Orders',
@@ -500,9 +500,16 @@ export default function OrderManagement() {
                   {selectedOrder.orderItems?.map((item, idx) => (
                     <div key={idx} className="p-3 flex items-center justify-between gap-3 hover:bg-slate-50/50">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-12 h-12 rounded-lg bg-slate-50 border border-slate-200 p-1 flex-shrink-0 flex items-center justify-center">
-                          {item.image ? (
-                            <img src={item.image} alt={item.name} className="w-full h-full object-contain" />
+                        <div className="w-12 h-12 rounded-lg bg-slate-50 border border-slate-200 p-1 flex-shrink-0 flex items-center justify-center overflow-hidden">
+                          {item.image && !String(item.image).includes('placeholder') ? (
+                            <img
+                              src={resolveImageUrl(item.image)}
+                              alt={item.name}
+                              className="w-full h-full object-contain"
+                              onError={e => {
+                                e.target.style.display = 'none';
+                              }}
+                            />
                           ) : (
                             <Package className="w-5 h-5 text-slate-300" />
                           )}
